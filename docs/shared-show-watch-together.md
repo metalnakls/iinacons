@@ -56,3 +56,10 @@ urgent pause, clock-quality gating, and simulated oscillator drift.
 archive-queue isolation, ordinary playback, join holds, and correction-rate
 restoration. Tests with null video/audio outputs do not measure display or
 speaker synchronization on two physical Macs.
+
+Run `shared-show-session-mpv-smoke.py --measure` to sample both engines across
+join, guest resume, sustained playback, seek, and buffer recovery. This mode
+delays an archive worker until after a guest-triggered resume and asserts that
+the save completion cannot pause the host. The harness instruments a temporary
+copy of the session source; it adds no diagnostics endpoint to the application.
+Reported position skew is engine timing evidence, not display or speaker phase.

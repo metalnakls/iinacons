@@ -498,6 +498,7 @@ final class SharedShowSession {
           self.lanRootHint = result.11
           if self.isHosting, let command = self.lanCommandOverride,
              self.relativePath == command.relativePath {
+            self.lanCommandOverride = nil
             self.applyLANTransport(command)
           }
           if self.lanFollowingRoomID != nil,
@@ -878,7 +879,10 @@ final class SharedShowSession {
 
   func acceptLANCommand(_ command: SharedShowLAN.State, revision: UInt64) {
     lanRevision = max(lanRevision, revision)
-    lanCommandOverride = command
+    // A command for the current episode was already applied by applyLANCommand.
+    // Retain only an episode switch until archive resolution finds its new path;
+    // replaying a same-path barrier snapshot after Resume would pause the host.
+    lanCommandOverride = command.relativePath == relativePath ? nil : command
     lanUserPaused = command.userPaused
     lanSeekGeneration = command.seekGeneration
     lanBarrierGeneration = command.barrierGeneration

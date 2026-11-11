@@ -207,6 +207,132 @@ enum Utility {
     }
     player.openURLsAsync([a])
     try wait("initial media") { player.info.state.loaded && session.showID == descriptor.showID }
+    if role.hasSuffix("-measure") {
+      let isHost = role == "host-measure"
+      let sampleURL = root.appendingPathComponent(isHost ? "host-samples.csv" : "client-samples.csv")
+      FileManager.default.createFile(atPath: sampleURL.path, contents: Data("t,pos,paused,cache,seeking,rate,stage,diagnostic\n".utf8))
+      let output = try FileHandle(forWritingTo: sampleURL)
+      try output.seekToEnd()
+      var stage = "setup"
+      let sampleTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
+        MainActor.assumeIsolated {
+          var position = 0.0
+          var paused: Int32 = 0
+          var cache: Int32 = 0
+          var rate = 0.0
+          let before = ProcessInfo.processInfo.systemUptime
+          let hasPosition = mpv_get_property(player.handle, "time-pos", MPV_FORMAT_DOUBLE, &position) >= 0
+          _ = mpv_get_property(player.handle, "pause", MPV_FORMAT_FLAG, &paused)
+          _ = mpv_get_property(player.handle, "paused-for-cache", MPV_FORMAT_FLAG, &cache)
+          _ = mpv_get_property(player.handle, "speed", MPV_FORMAT_DOUBLE, &rate)
+          let after = ProcessInfo.processInfo.systemUptime
+          if hasPosition {
+            let row = "\((before + after) / 2),\(position),\(paused),\(cache),\(player.info.isSeeking ? 1 : 0),\(rate),\(stage),\(session.testMeasurementDiagnostic)\n"
+            try? output.write(contentsOf: Data(row.utf8))
+          }
+        }
+      }
+      defer { sampleTimer.invalidate(); try? output.close() }
+      func hold(_ name: String, seconds: TimeInterval) {
+        stage = name
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds))
+      }
+      if isHost {
+        try wait("automatic LAN host") { session.isHosting && session.hostingRoomID != nil }
+        try session.hostingRoomID!.uuidString.write(to: flag("room-id"), atomically: true, encoding: .utf8)
+        signal("host-ready")
+        try wait("client joined") { FileManager.default.fileExists(atPath: flag("client-joined").path) }
+        hold("initial_join", seconds: 2)
+        stage = "transition"
+        player.pause()
+        try wait("client paused at join") { FileManager.default.fileExists(atPath: flag("client-paused-at-join").path) }
+        hold("paused_join", seconds: 0.5)
+        let checkpointGate = DispatchSemaphore(value: 0)
+        SharedShowSession.testCheckpointGate = checkpointGate
+        session.checkpoint(refreshPeers: false)
+        precondition(SharedShowSession.testCheckpointEntered.wait(timeout: .now() + 5) == .success,
+                     "Could not hold checkpoint completion across guest resume")
+        signal("host-paused-ready")
+        try wait("guest triggered resume") { FileManager.default.fileExists(atPath: flag("client-triggered-resume").path) }
+        hold("guest_resume", seconds: 1.5)
+        checkpointGate.signal()
+        hold("guest_resume", seconds: 5.5)
+        stage = "transition"
+        player.pause()
+        signal("host-paused-after-guest")
+        try wait("guest paused again") { FileManager.default.fileExists(atPath: flag("client-paused-again").path) }
+        player.resume()
+        try wait("host resumed") { player.info.state == .playing }
+        signal("host-resumed")
+        try wait("guest resumed") { FileManager.default.fileExists(atPath: flag("client-resumed").path) }
+        hold("resume_play", seconds: 20)
+        stage = "transition"
+        player.seek(absoluteSecond: 40)
+        try wait("guest saw seek") { FileManager.default.fileExists(atPath: flag("client-saw-seek").path) }
+        hold("seek_play", seconds: 3)
+        try wait("guest ready for buffer") { FileManager.default.fileExists(atPath: flag("client-ready-for-buffer").path) }
+        stage = "transition"
+        signal("host-armed-for-buffer")
+        try wait("guest injected buffer") { FileManager.default.fileExists(atPath: flag("client-buffer-injected").path) }
+        try wait("host held for buffer") { player.info.state == .paused }
+        hold("buffer_hold", seconds: 1)
+        signal("host-held-for-buffer")
+        try wait("guest cleared buffer") { FileManager.default.fileExists(atPath: flag("client-buffer-cleared").path) }
+        try wait("host recovered") { player.info.state == .playing }
+        signal("host-recovered")
+        hold("buffer_recovery", seconds: 3)
+        stage = "transition"
+        signal("host-measure-done")
+        try wait("guest measure done") { FileManager.default.fileExists(atPath: flag("client-measure-done").path) }
+        print("PASS host: position and state timeline recorded")
+      } else {
+        let id = try String(contentsOf: flag("room-id"), encoding: .utf8)
+        let roomID = UUID(uuidString: id)!
+        try wait("Bonjour discovery") { SharedShowLAN.shared.rooms.contains { $0.id == roomID } }
+        let room = SharedShowLAN.shared.rooms.first { $0.id == roomID }!
+        precondition(SharedShowLAN.shared.join(room, player: player))
+        try wait("joined and ready") { session.lanFollowingRoomID == roomID && session.lanReadyForSharedPlayback }
+        signal("client-joined")
+        hold("initial_join", seconds: 2)
+        stage = "transition"
+        try wait("host paused at join") { player.info.state == .paused }
+        signal("client-paused-at-join")
+        try wait("host ready for guest resume") { FileManager.default.fileExists(atPath: flag("host-paused-ready").path) }
+        player.resume()
+        signal("client-triggered-resume")
+        hold("guest_resume", seconds: 7)
+        try wait("host paused after guest") { FileManager.default.fileExists(atPath: flag("host-paused-after-guest").path) }
+        try wait("guest paused again") { player.info.state == .paused }
+        signal("client-paused-again")
+        try wait("host resumed") { FileManager.default.fileExists(atPath: flag("host-resumed").path) }
+        try wait("guest resumed") { player.info.state == .playing }
+        signal("client-resumed")
+        hold("resume_play", seconds: 20)
+        try wait("host seek") { (player.info.videoPosition?.second ?? 0) > 39.5 }
+        signal("client-saw-seek")
+        hold("seek_play", seconds: 3)
+        signal("client-ready-for-buffer")
+        try wait("host armed for buffer") { FileManager.default.fileExists(atPath: flag("host-armed-for-buffer").path) }
+        player.forcedCachePaused = true
+        session.playbackObservation(position: player.info.videoPosition?.second,
+          observedAt: ProcessInfo.processInfo.systemUptime, cachePaused: true, seeking: player.info.isSeeking)
+        signal("client-buffer-injected")
+        try wait("host held for buffer") { FileManager.default.fileExists(atPath: flag("host-held-for-buffer").path) }
+        hold("buffer_hold", seconds: 1)
+        player.forcedCachePaused = false
+        session.playbackObservation(position: player.info.videoPosition?.second,
+          observedAt: ProcessInfo.processInfo.systemUptime, cachePaused: false, seeking: player.info.isSeeking)
+        signal("client-buffer-cleared")
+        try wait("host recovered") { FileManager.default.fileExists(atPath: flag("host-recovered").path) }
+        try wait("guest recovered") { player.info.state == .playing }
+        hold("buffer_recovery", seconds: 3)
+        try wait("host measure done") { FileManager.default.fileExists(atPath: flag("host-measure-done").path) }
+        stage = "transition"
+        signal("client-measure-done")
+        print("PASS client: position and state timeline recorded")
+      }
+      return
+    }
     if role == "host" {
       try wait("automatic LAN host") { session.isHosting && session.hostingRoomID != nil }
       try session.hostingRoomID!.uuidString.write(to: flag("room-id"), atomically: true, encoding: .utf8)
