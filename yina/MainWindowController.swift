@@ -1886,6 +1886,9 @@ class MainWindowController: PlayerWindowController {
     videoView.needsLayout = true
     videoView.layoutSubtreeIfNeeded()
     forceDraw("failed to enter full screen mode")
+    if player.info.state.active {
+      updateWindowParametersForMPV()
+    }
     presentPendingPiPIfReady()
   }
 
@@ -2041,6 +2044,9 @@ class MainWindowController: PlayerWindowController {
     videoView.needsLayout = true
     videoView.layoutSubtreeIfNeeded()
     forceDraw("failed to exit full screen mode")
+    if player.info.state.active {
+      updateWindowParametersForMPV()
+    }
     presentPendingPiPIfReady()
   }
 
@@ -2688,6 +2694,8 @@ class MainWindowController: PlayerWindowController {
   }
 
   func updateWindowParametersForMPV(withFrame frame: NSRect? = nil) {
+    // The full-screen completion and recovery callbacks publish the final scale.
+    if case .animating = fsState { return }
     guard let window else { return }
     if let videoWidth = player.info.videoWidth {
       let windowScale = Double((frame ?? window.frame).width) / Double(videoWidth)

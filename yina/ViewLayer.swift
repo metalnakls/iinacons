@@ -220,22 +220,27 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
         let eligibility = self.presentationEligibility
         let canPresent = eligibility.visible || (snapshotRequest != nil && eligibility.hasTarget)
         var value: CInt = canPresent ? 0 : 1
+        // Only frames going to a presentation target need to wait for their display time.
+        var blockForTargetTime: CInt = canPresent ? 1 : 0
         let type = canPresent ? MPV_RENDER_PARAM_FLIP_Y : MPV_RENDER_PARAM_SKIP_RENDERING
-        withUnsafeMutablePointer(to: &value) { value in
-          var params = [
-            mpv_render_param(type: type, data: UnsafeMutableRawPointer(value)),
-            mpv_render_param()
-          ]
-          let pip = self.pipTrace
-          let resume = self.resumeTrace
-          let began = pip != nil || resume != nil ? CACurrentMediaTime() : 0
-          entryTrace?.record("render-begin", "present=\(canPresent) force=\(force)")
-          let result = mpv_render_context_render(context, &params)
-          if pip != nil || resume != nil {
-            let detail = "present=\(canPresent) force=\(force) result=\(result) elapsed=\(CACurrentMediaTime() - began)"
-            pip?.record("render", detail)
-            resume?.record("render", detail)
+        let pip = self.pipTrace
+        let resume = self.resumeTrace
+        let began = pip != nil || resume != nil ? CACurrentMediaTime() : 0
+        entryTrace?.record("render-begin", "present=\(canPresent) force=\(force)")
+        let result = withUnsafeMutablePointer(to: &value) { value in
+          withUnsafeMutablePointer(to: &blockForTargetTime) { blockForTargetTime in
+            var params = [
+              mpv_render_param(type: type, data: .init(value)),
+              mpv_render_param(type: MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, data: .init(blockForTargetTime)),
+              mpv_render_param()
+            ]
+            return mpv_render_context_render(context, &params)
           }
+        }
+        if pip != nil || resume != nil {
+          let detail = "present=\(canPresent) force=\(force) result=\(result) elapsed=\(CACurrentMediaTime() - began)"
+          pip?.record("render", detail)
+          resume?.record("render", detail)
         }
         if !eligibility.hasTarget { self.failPendingSnapshot() }
       }
@@ -617,12 +622,16 @@ class ViewLayer: CAOpenGLLayer {
       if let renderContext = videoView.player.mpv.mpvRenderContext,
          videoView.player.mpv.shouldRenderUpdateFrame() {
         var skip: CInt = 1
+        var blockForTargetTime: CInt = 0
         withUnsafeMutablePointer(to: &skip) { skip in
-          var params: [mpv_render_param] = [
-            mpv_render_param(type: MPV_RENDER_PARAM_SKIP_RENDERING, data: .init(skip)),
-            mpv_render_param()
-          ]
-          mpv_render_context_render(renderContext, &params)
+          withUnsafeMutablePointer(to: &blockForTargetTime) { blockForTargetTime in
+            var params = [
+              mpv_render_param(type: MPV_RENDER_PARAM_SKIP_RENDERING, data: .init(skip)),
+              mpv_render_param(type: MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, data: .init(blockForTargetTime)),
+              mpv_render_param()
+            ]
+            mpv_render_context_render(renderContext, &params)
+          }
         }
       }
     }
