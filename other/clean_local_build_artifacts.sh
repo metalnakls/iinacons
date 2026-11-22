@@ -5,7 +5,8 @@ shopt -s nullglob
 
 readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-readonly BACKUP_DIR="$(cd "$REPO_DIR/.." && pwd)/.build-backups"
+COMMON_GIT_DIR="$(git -C "$REPO_DIR" rev-parse --path-format=absolute --git-common-dir)"
+readonly BACKUP_DIR="$(dirname "$COMMON_GIT_DIR")/.build-backups"
 
 apply=false
 
@@ -24,7 +25,9 @@ for path in \
   "$REPO_DIR"/DerivedData-* \
   "$REPO_DIR"/.scratch \
   "$BACKUP_DIR"/YINA-before-*.app \
-  /private/tmp/yina-* \
+  /private/tmp/yina-local-build \
+  /private/tmp/yina-nightly-final \
+  /private/tmp/yina-release \
   /private/tmp/YINA-before-*.app; do
   [[ -e "$path" ]] || continue
   git_root="$(/usr/bin/git -C "$path" rev-parse --show-toplevel 2>/dev/null || true)"

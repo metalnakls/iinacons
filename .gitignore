@@ -126,3 +126,23 @@ deps/plugins
 appcast.xml
 appcast-beta.xml
 .github-release/
+
+# Machine-local source checkouts, captures, design originals and recovery copies
+/yina-pip-hotfix/
+/yina-welcome-rebuild/
+/yina-recents/
+/yina-multiplayer-release/
+/.drift-build-*/
+/plugin-opensub/
+/YINATOO.sketch
+/yina-traces/
+/hang-capture/
+/builds/
+/.DS_Store.checkout
+/.build-backups/
+/.history-backups/
+
+# Local test and tool output
+/.home/
+/testout.??????
+__pycache__/

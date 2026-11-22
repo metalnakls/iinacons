@@ -1,43 +1,29 @@
-# Progress updates
+# Working in this checkout
 
-When sending progress updates during longer tasks, title them with a short level-1 Markdown heading.
+The main checkout is `~/yina` on `meh`. Run Git, tests and build scripts from this directory. The `yina/` subdirectory contains the app source. Use `git worktree list` to identify linked feature checkouts. The nested `plugin-opensub/` has its own Git history. The Sketch original, recovery bundles and captured traces are local assets.
 
-# Local Nightly build
+Use a short level-1 Markdown heading for progress updates during longer tasks. For changes to AppKit or SwiftUI, follow the [native UI guide](docs/native-ui-guide.md).
 
-For native interface work, follow [docs/native-ui-guide.md](docs/native-ui-guide.md).
+Keep one feature per commit. Include its implementation, tests and docs together. Review the staged diff before committing. Independent changes to settings, OSC movement, seeking or music-mode removal each belong in their own commit.
 
-For normal implementation work in this checkout, finish with `other/build_install_nightly.sh`. It builds the locked local packages, signs with `919F9538E1E91B7C10FD2556CC9030B76ED39E58`, verifies the final bundle, refreshes the contents of `/Applications/yina.app`, and retains one prior verified build at `/Users/wsb/yina/.build-backups/yina.app`.
+# Local build and signing
 
-Run this build with approved elevated local/keychain access by default. The signing identity's private key belongs in the macOS Keychain, not the workspace. A sandboxed or non-elevated check may report zero valid identities; if that happens, retry the same build in the elevated local context with the exact identity above. Never export the private key into the repository or substitute another signing identity.
+For normal implementation work, finish with `other/build_install.sh`. It builds the locked local packages, signs and verifies `/Applications/yina.app`, and keeps the previous verified app in `.build-backups/yina.app`. The former script name is a compatibility link. “Nightly” in Xcode identifies this local build of YINA. The app uses a single update channel.
 
-For build-script, CI/CD, or local-app-signing changes—or when that script cannot complete—consult `/Users/wsb/.codex/skills/app-build-install-scripts/SKILL.md` and `/Users/wsb/.codex/skills/macos-app-signing/SKILL.md`.
+Use a dedicated DerivedData directory and exclude it from Time Machine with `tmutil addexclusion` before building. Verify the exclusion with `tmutil isexcluded` and pass the path to `other/build_install.sh`. Keep the pinned `SourcePackages/` and prepared `deps/` available for offline builds.
 
-# Commit scope
+Use approved elevated local/Keychain access for the build. The installer's `DEFAULT_SIGN_IDENTITY` selects the Apple Development certificate. If a sandboxed run finds no valid identity, retry with approved local Keychain access. The signing key stays in the Keychain. Use `IINA_CODESIGN_IDENTITY` to select a different identity only with the user's approval. Fail on an ambiguous identity.
 
-Hard rule: one feature = one commit. Split independent features into separate commits, even when requested together or touching the same files. Keep each feature's implementation, tests, and documentation together. Before committing, review the staged diff and ensure every change belongs to that single feature. Settings, OSC movement, seeking, and music-mode removal are separate features and must have separate commits.
+For build-script, CI/CD or signing changes, or if the installer fails, consult the local [build/install](</Users/wsb/.codex/skills/app-build-install-scripts/SKILL.md>) and [signing](</Users/wsb/.codex/skills/macos-app-signing/SKILL.md>) skills.
 
-# Versioning
+# Versions and publishing
 
-yina uses one version number for both `CFBundleVersion` and `CFBundleShortVersionString`, set through the `YINA_VERSION` build setting in `Configs/Deployment.xcconfig`. Sparkle compares `CFBundleVersion`, so it must rise for every release or no update is offered.
+`Configs/Deployment.xcconfig` uses `YINA_VERSION` for both bundle version fields. Local installs derive a UTC timestamp. Published builds read the root `VERSION` file. Sparkle requires each published version to increase. Update `VERSION` only on an explicit version-change request and include the bump in the corresponding release commit. YINA maintains its own numbering and preserves upstream history and provenance.
 
-The release version lives in the `VERSION` file at the repository root. Local builds derive a date-based version (`YYYYMMDDHHMM`) so debugging never modifies the repository. Releases pass `YINA_VERSION="$(cat VERSION)"` to `other/build_install_nightly.sh`.
+Release from `meh`. Use `other/release.sh --dry-run` to build and verify the ad-hoc signed Release app, make `yina.zip`, and sign the update with the Sparkle Keychain key. Publishing requires explicit push/release authorization. Push the reviewed commit to `yina/meh`, then run `other/release.sh` from that commit. The script tags the YINA version, publishes the release, and deploys the download page and feed through `gh-pages`.
 
-Change `VERSION` or other release-version settings only when the user explicitly instructs you to update the version. Otherwise preserve the release version; requests to implement, fix, commit, build, install, or publish do not authorize a version bump. When explicitly requested, include the version change in the corresponding release commit. Local builds continue to use the build script's date-based version.
+Keep `SUFeedURL` and `SUPublicEDKey` in `yina/Info.plist` tied to YINA's feed and key. Keep the Sparkle private key in the Keychain or CI secret. Preserve `yina/dsa_pub.pem` for the legacy Sparkle fallback.
 
-This is yina's own scheme: it does not track upstream IINA's version numbers. Keep upstream's history and provenance intact, but do not adopt its versioning.
+# Cleanup
 
-Cut releases from the `meh` branch only. `other/release.sh --dry-run` builds and verifies the ad-hoc Release app, creates `yina.zip`, signs it with the Keychain Sparkle key, and writes the appcast without publishing. After explicit push/release authorization, push the reviewed `meh` commit and run `other/release.sh`. It requires that exact commit on `yina/meh`, publishes the version tag and GitHub release, then deploys `site/index.html` and the feed through `gh-pages`. Never publish upstream IINA tags as yina releases.
-
-# Signing
-
-`other/build_install_nightly.sh` signs with the Apple Development identity whose SHA-1 is the `DEFAULT_SIGN_IDENTITY` constant. Set `IINA_CODESIGN_IDENTITY` to override it. The private key stays in the macOS Keychain and is never exported into the repository. Never substitute a different identity without asking.
-
-When a signing identity is ambiguous or the invocation is non-interactive, fail loudly rather than guessing. Never silently default to one of several available identities.
-
-# Sparkle updates
-
-`yina/Info.plist` sets `SUFeedURL` and `SUPublicEDKey`. Both must describe yina's own release channel. Do not point `SUFeedURL` at upstream IINA infrastructure: an update served there would install over a yina build. The EdDSA private key used by `sign_update` lives in the macOS Keychain or a CI secret, never in the repository. `yina/dsa_pub.pem` is retained because Sparkle still resolves `SUPublicDSAKeyFile` as a legacy fallback.
-
-# Explicit cleanup
-
-Only when the user asks to remove local YINA build artifacts, run `other/clean_local_build_artifacts.sh --apply`. It preserves the installed app, the rotating backup, source, locked packages, and registered Git worktrees.
+Run `other/clean_local_build_artifacts.sh` to preview its candidates. Use `--apply` only when the user requests removal and the listed paths match that request. Preserve the installed app, rotating backup, locked packages, source and Git worktrees.
