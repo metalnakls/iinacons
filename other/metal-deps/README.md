@@ -47,9 +47,8 @@ obsolete libraries left by an earlier dependency build without deleting them:
 ruby other/metal-deps/update-xcode-libraries.rb build/metal-deps/package/lib
 ```
 
-Build the temporary Metal renderer by adding `IINA_ENABLE_METAL_RENDERER` to
-`SWIFT_ACTIVE_COMPILATION_CONDITIONS`. Without that internal condition, YINA
-continues to compile its OpenGL fallback.
+The shared Xcode configuration enables `IINA_ENABLE_METAL_RENDERER` for app
+builds. Compiling without this condition selects the OpenGL fallback.
 
 ## Direct VideoToolbox on Metal
 
@@ -81,7 +80,7 @@ The original native integration came from lhc70000/mpv `97179bce` and
 lhc70000/libplacebo `a9629687`. The patches are now relative to the official
 release commits recorded in the manifest. Upstream D3D11 parameter IDs 21/22
 remain intact; our Metal initialization parameter is 23. Copy rebuilt headers
-and libraries together. See [upstream review](../../docs/dependency-upstream-review-2026-11-08.md)
+and libraries together. See [upstream review](../../docs/history/dependency-upstream-review-2026-11-08.md)
 for porting decisions and validation requirements.
 
 The test scripts accept `YINA_TEST_MPV_LIBRARY` for isolated package validation;

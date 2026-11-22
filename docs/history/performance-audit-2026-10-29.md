@@ -20,7 +20,7 @@ No YINA process was available during the initial process check. A read of the pr
 
 ### Isolated pause/resume probe
 
-An instrumented copy of [the existing AVFoundation smoke test](../other/tests/mpv-avfoundation-smoke.c) played a generated, silent, 20-second WAV through the bundled libmpv with `ao=avfoundation`, `vo=null`, `mute=yes`, configuration loading disabled, and scripts disabled. It completed **30 pause/resume cycles**, including **two seven-second pauses**, followed by EOF, reopen, and stop checks. Audio position advanced after each unpause.
+An instrumented copy of [the existing AVFoundation smoke test](../../other/tests/mpv-avfoundation-smoke.c) played a generated, silent, 20-second WAV through the bundled libmpv with `ao=avfoundation`, `vo=null`, `mute=yes`, configuration loading disabled, and scripts disabled. It completed **30 pause/resume cycles**, including **two seven-second pauses**, followed by EOF, reopen, and stop checks. Audio position advanced after each unpause.
 
 | Synchronous call | Median | 95th percentile* | Maximum |
 | --- | ---: | ---: | ---: |
@@ -41,11 +41,11 @@ Temporary reproduction artifacts are `/tmp/yina-resume-audit/probe.c`, `silence.
 
 **Priority: first implementation target. Evidence: confirmed structure; relationship to the reported stall is plausible but unproven.**
 
-The [Play button](../yina/PlayerWindowController.swift#L742) calls [PlayerCore.resume](../yina/PlayerCore.swift#L898) directly. Resume activates the display link, synchronously reads `eof-reached`, may synchronously seek at EOF, and synchronously sets `pause=false`. [MPVController's property wrappers](../yina/MPVController.swift#L914) call blocking libmpv APIs. The pinned `player/client.c` implements property changes through `run_locked`; synchronous commands can also wait for completion.
+The [Play button](../../yina/PlayerWindowController.swift#L742) calls [PlayerCore.resume](../../yina/PlayerCore.swift#L898) directly. Resume activates the display link, synchronously reads `eof-reached`, may synchronously seek at EOF, and synchronously sets `pause=false`. [MPVController's property wrappers](../../yina/MPVController.swift#L914) call blocking libmpv APIs. The pinned `player/client.c` implements property changes through `run_locked`; synchronous commands can also wait for completion.
 
-The next [pause-state callback](../yina/PlayerCore.swift#L2519) runs UI time synchronization and timer setup. Timer setup can perform another immediate synchronization when the timer was stopped. Moving only the initial unpause call would leave these subsequent UI waits intact.
+The next [pause-state callback](../../yina/PlayerCore.swift#L2519) runs UI time synchronization and timer setup. Timer setup can perform another immediate synchronization when the timer was stopped. Moving only the initial unpause call would leave these subsequent UI waits intact.
 
-The same exposure appears during ordinary playback: [syncUI(.time)](../yina/PlayerCore.swift#L2975) calls `syncPosition()` **before** checking whether the displayed time bucket changed. Thus the existing label coalescing does not eliminate engine queries. [Intervals](../yina/AppData.swift#L14) are 10 Hz normally or 25 Hz at higher precision while the UI timer is needed; paused playback normally stops this timer.
+The same exposure appears during ordinary playback: [syncUI(.time)](../../yina/PlayerCore.swift#L2975) calls `syncPosition()` **before** checking whether the displayed time bucket changed. Thus the existing label coalescing does not eliminate engine queries. [Intervals](../../yina/AppData.swift#L14) are 10 Hz normally or 25 Hz at higher precision while the UI timer is needed; paused playback normally stops this timer.
 
 **Change:** establish one ordered, asynchronous control path with reply/error handling and lifecycle generations. Observe or asynchronously refresh engine state, then publish an immutable UI snapshot. Use cached state for labels, menus, settings, shared-progress sampling, and Inspector. Keep AppKit/display-link work on the main thread. Preserve EOF restart, rapid Play/Pause ordering, seeking, shutdown, and stale-event rejection. Do not move every call independently onto unrelated global queues or put blocking client calls on the render queue.
 
@@ -55,13 +55,13 @@ The same exposure appears during ordinary playback: [syncUI(.time)](../yina/Play
 
 **Priority: high. Evidence: confirmed structure and a conflict with the bundled render API's threading requirements.**
 
-Every [renderPreview request](../yina/ThumbnailPeekView.swift#L31) reads **57 options** synchronously from the main playback core before submitting work. [Timeline mouse movement](../yina/MainWindowController.swift#L3029) invokes this path. The worker coalesces requests, but that happens after the main thread has already paid for those reads.
+Every [renderPreview request](../../yina/ThumbnailPeekView.swift#L31) reads **57 options** synchronously from the main playback core before submitting work. [Timeline mouse movement](../../yina/MainWindowController.swift#L3029) invokes this path. The worker coalesces requests, but that happens after the main thread has already paid for those reads.
 
-The [preview worker](../yina/ThumbnailPeekView.swift#L283) also performs synchronous property writes and position/FPS reads on the same serial queue that calls `mpv_render_context_render`. The [bundled render header](../deps/include/mpv/render.h#L55) explicitly prohibits waiting on unsafe libmpv client APIs from the render thread because it can produce render timeouts or deadlocks. Load/seek commands are already asynchronous; the remaining property calls still need attention.
+The [preview worker](../../yina/ThumbnailPeekView.swift#L283) also performs synchronous property writes and position/FPS reads on the same serial queue that calls `mpv_render_context_render`. The [bundled render header](../../deps/include/mpv/render.h#L55) explicitly prohibits waiting on unsafe libmpv client APIs from the render thread because it can produce render timeouts or deadlocks. Load/seek commands are already asynchronous; the remaining property calls still need attention.
 
 **Change:** cache the rendering-settings snapshot and update it when the file, track, or relevant setting changes. Carry only changed options into a request. Separate normal client work from render work, using asynchronous property replies and generation checks. Preserve the latest-request coalescer and the actual playback color pipeline.
 
-**Verify:** fast timeline scrubbing while changing HDR, equalizer, filters, and tracks; file replacement during a pending preview; preview teardown; and matching SDR/PQ/HLG output. Count main-thread mpv calls per mouse movement and look for render timeout messages. Existing [generated-media preview tests](../other/tests/mpv-preview-smoke.py) provide a starting point, but are not evidence that this threading pattern is safe under contention.
+**Verify:** fast timeline scrubbing while changing HDR, equalizer, filters, and tracks; file replacement during a pending preview; preview teardown; and matching SDR/PQ/HLG output. Count main-thread mpv calls per mouse movement and look for render timeout messages. Existing [generated-media preview tests](../../other/tests/mpv-preview-smoke.py) provide a starting point, but are not evidence that this threading pattern is safe under contention.
 
 ### 3. Investigate AVFoundation queue ownership before blaming ordinary unpause latency
 
@@ -79,9 +79,9 @@ These are concrete ownership and ordering concerns. They do **not** prove that a
 
 **Priority: high. Evidence: confirmed structure.**
 
-[History preparation](../yina/HistoryWindowController.swift#L199) resolves every entry's URL during view construction, reload, and search. [Bookmark resolution](../yina/PlaybackHistory.swift#L149) includes filesystem checks and possible bookmark refresh. The `withoutMounting`/`withoutUI` flags do not make these operations asynchronous. [Row construction](../yina/HistoryWindowController.swift#L314) separately checks file existence for each column; the progress column opens a watch-later file through [Utility](../yina/Utility.swift#L552). An unavailable mounted share can therefore stall History without any media decoding.
+[History preparation](../../yina/HistoryWindowController.swift#L199) resolves every entry's URL during view construction, reload, and search. [Bookmark resolution](../../yina/PlaybackHistory.swift#L149) includes filesystem checks and possible bookmark refresh. The `withoutMounting`/`withoutUI` flags do not make these operations asynchronous. [Row construction](../../yina/HistoryWindowController.swift#L314) separately checks file existence for each column; the progress column opens a watch-later file through [Utility](../../yina/Utility.swift#L552). An unavailable mounted share can therefore stall History without any media decoding.
 
-[HistoryController.save](../yina/HistoryController.swift#L75) holds the history lock through full-archive encoding and atomic disk replacement. Even background saves can block a main-thread reader of that lock. Creating a history entry, including its bookmark, also occurs under the history lock. Remove/Clear call save synchronously.
+[HistoryController.save](../../yina/HistoryController.swift#L75) holds the history lock through full-archive encoding and atomic disk replacement. Even background saves can block a main-thread reader of that lock. Creating a history entry, including its bookmark, also occurs under the history lock. Remove/Clear call save synchronously.
 
 **Change:** give History background-resolved immutable row snapshots and cached availability/progress; refresh visible rows with generation checks. Keep bookmark creation and disk access outside the shared lock. Serialize/coalesce persistence on one writer queue after making detached snapshots. Preserve the generation logic that prevents queued additions from undoing Clear History; never trim user history as a shortcut.
 
@@ -91,7 +91,7 @@ These are concrete ownership and ordering concerns. They do **not** prove that a
 
 **Priority: next, with a direct connection to paused idle behavior. Evidence: confirmed structure.**
 
-[SharedShowSession.start](../yina/SharedShowSession.swift#L57) schedules checkpoints after file load. The [timer](../yina/SharedShowSession.swift#L81) runs every ten seconds normally, or every two seconds for hosting/following. A local file does not have to belong to a shared show for the timer to run. [Checkpoint](../yina/SharedShowSession.swift#L107) asks the player to synchronize its position; when paused, the normal UI timer is stopped, so this can query mpv synchronously on the main thread.
+[SharedShowSession.start](../../yina/SharedShowSession.swift#L57) schedules checkpoints after file load. The [timer](../../yina/SharedShowSession.swift#L81) runs every ten seconds normally, or every two seconds for hosting/following. A local file does not have to belong to a shared show for the timer to run. [Checkpoint](../../yina/SharedShowSession.swift#L107) asks the player to synchronize its position; when paused, the normal UI timer is stopped, so this can query mpv synchronously on the main thread.
 
 Each submitted sample repeats discovery. For a valid shared show it reads other writers and atomically publishes a new revision, even when a paused non-host's position has not changed. The I/O is off-main and coalesced, which is good, but unnecessary polling and durability work remain.
 
@@ -103,9 +103,9 @@ Each submitted sample repeats discovery. For a valid shared show it reads other 
 
 **Priority: next. Evidence: confirmed structure; network latency unmeasured.**
 
-[All sessions use one serial operation queue](../yina/SharedShowSession.swift#L11). A blocked filesystem read or `fsync` on one mount can delay unrelated sessions and their final saves. Existing byte/entry caps and per-session request coalescing bound data and queued work, not filesystem latency.
+[All sessions use one serial operation queue](../../yina/SharedShowSession.swift#L11). A blocked filesystem read or `fsync` on one mount can delay unrelated sessions and their final saves. Existing byte/entry caps and per-session request coalescing bound data and queued work, not filesystem latency.
 
-[Progress reads](../yina/SharedShowStore.swift#L257) enumerate participant/writer files, decode each valid record, and sort them each checkpoint. The cap is 4,096 directory entries and 64 MiB aggregate data. Writer identities are retained across sessions on disk, so cost grows with recorded writers. [Date decoding](../yina/SharedShowStore.swift#L113) constructs a formatter for each decoded date. Follow mode currently pays for the broad scan rather than just the selected writer.
+[Progress reads](../../yina/SharedShowStore.swift#L257) enumerate participant/writer files, decode each valid record, and sort them each checkpoint. The cap is 4,096 directory entries and 64 MiB aggregate data. Writer identities are retained across sessions on disk, so cost grows with recorded writers. [Date decoding](../../yina/SharedShowStore.swift#L113) constructs a formatter for each decoded date. Follow mode currently pays for the broad scan rather than just the selected writer.
 
 **Change:** use bounded independent work lanes by root/mount, with a limit that prevents unlimited blocked workers. Cache stable descriptors and unchanged records, reuse formatters within an isolated worker, and read the selected host directly for frequent follow updates while refreshing the wider list less often. Preserve per-writer ordering and atomic writes. Do not automatically delete other participants' records or pretend that cancelling a Swift task interrupts a blocking SMB syscall.
 
@@ -115,7 +115,7 @@ Each submitted sample repeats discovery. For a valid shared show it reads other 
 
 **Priority: next. Evidence: confirmed ownership; current memory cost unmeasured.**
 
-[Hiding a preview](../yina/ThumbnailPeekView.swift#L23) cancels its request, but [cancel](../yina/ThumbnailPeekView.swift#L378) only invalidates generations and pending work. It does not unload the last file or close the second mpv/render context. Closing happens at deinitialization. Separately, [PlayerCore.playerCores](../yina/PlayerCore.swift#L75) retains the player pool and reuses idle cores without a retirement policy.
+[Hiding a preview](../../yina/ThumbnailPeekView.swift#L23) cancels its request, but [cancel](../../yina/ThumbnailPeekView.swift#L378) only invalidates generations and pending work. It does not unload the last file or close the second mpv/render context. Closing happens at deinitialization. Separately, [PlayerCore.playerCores](../../yina/PlayerCore.swift#L75) retains the player pool and reuses idle cores without a retirement policy.
 
 This retains warm capacity based on the historical number of concurrently created players. It is **not** a claim that every sequential file creates another leaked player. A retained player's preview can keep a decoder and media handle around after the preview is hidden.
 
@@ -127,7 +127,7 @@ This retains warm capacity based on the historical number of concurrently create
 
 **Priority: next. Evidence: confirmed structure.**
 
-[SubtitleDissolve](../yina/SubtitleDissolve.swift#L120) runs a main-run-loop timer at 60 Hz during a fade. [Each frame](../yina/SubtitleDissolve.swift#L161) synchronously sets blur and up to three colors: up to **240 property mutations per second** during the animation. Color-space component caching already avoids redundant conversions; the remaining expense is the engine handoff and repeated invalidation. The timer is correctly invalidated on completion/abandonment, so this is not an always-running timer leak.
+[SubtitleDissolve](../../yina/SubtitleDissolve.swift#L120) runs a main-run-loop timer at 60 Hz during a fade. [Each frame](../../yina/SubtitleDissolve.swift#L161) synchronously sets blur and up to three colors: up to **240 property mutations per second** during the animation. Color-space component caching already avoids redundant conversions; the remaining expense is the engine handoff and repeated invalidation. The timer is correctly invalidated on completion/abandonment, so this is not an always-running timer leak.
 
 **Change:** submit an ordered, coalesced batch through the asynchronous control path, skipping unchanged values; assess a renderer-owned animation if the engine supports equivalent results. Preserve the chosen fade/blur appearance and exact final subtitle state.
 
@@ -137,7 +137,7 @@ This retains warm capacity based on the historical number of concurrently create
 
 **Priority: profile before changing user-visible behavior. Evidence: confirmed work path; contribution to resume unproven.**
 
-[Pause handling](../yina/PlayerCore.swift#L2545) requests Live Text when enabled and available. [Analysis](../yina/LiveTextSupport.swift#L110) captures a rendered frame and passes it to ImageAnalyzer. Previous tasks are cancelled and cancellation is checked after awaits; those protections already exist. However, [snapshot capture](../yina/ViewLayer.swift#L134) is continuation-based with a timeout and no task-cancellation handler, so cancellation does not immediately remove pending capture/conversion work.
+[Pause handling](../../yina/PlayerCore.swift#L2545) requests Live Text when enabled and available. [Analysis](../../yina/LiveTextSupport.swift#L110) captures a rendered frame and passes it to ImageAnalyzer. Previous tasks are cancelled and cancellation is checked after awaits; those protections already exist. However, [snapshot capture](../../yina/ViewLayer.swift#L134) is continuation-based with a timeout and no task-cancellation handler, so cancellation does not immediately remove pending capture/conversion work.
 
 **Change:** make snapshot cancellation release pending work promptly, check cancellation before capture, and benchmark a small pause dwell threshold or OCR-specific downsampling. Preserve full-resolution playback and deliberate text selection.
 
@@ -147,7 +147,7 @@ This retains warm capacity based on the historical number of concurrently create
 
 **Priority: next for large caches. Evidence: confirmed structure.**
 
-[CacheManager.write](../yina/CacheManager.swift#L51) holds its lock while checking the directory's total size, possibly sorting/evicting entries, and writing the new file. Each successful write invalidates the cached directory listing. A burst of artwork writes therefore repeatedly enumerates/stat-checks an expanding cache. [Legacy Utilities](../yina/SettingsPageUtilities.swift#L85) also requests size synchronously; that is conditional on reaching that legacy page, not the newly unified settings' normal path.
+[CacheManager.write](../../yina/CacheManager.swift#L51) holds its lock while checking the directory's total size, possibly sorting/evicting entries, and writing the new file. Each successful write invalidates the cached directory listing. A burst of artwork writes therefore repeatedly enumerates/stat-checks an expanding cache. [Legacy Utilities](../../yina/SettingsPageUtilities.swift#L85) also requests size synchronously; that is conditional on reaching that legacy page, not the newly unified settings' normal path.
 
 **Change:** maintain sizes and access metadata on one cache writer, adjust totals after successful replacement/removal, periodically reconcile external changes, and serve cached size to UI. Keep actual disk-budget enforcement and conservative accounting when deletion fails.
 
@@ -157,7 +157,7 @@ This retains warm capacity based on the historical number of concurrently create
 
 **Priority: workload dependent. Evidence: confirmed structure.**
 
-[Plugin downloads](../yina/JavascriptAPIHttp.swift#L54) buffer the entire HTTP response before writing it. General HTTP conversion builds both JSON and text representations when available. The HTTP API does not implement request cleanup on plugin unload. [Process execution](../yina/JavascriptAPIUtils.swift#L151) accumulates stdout/stderr into strings even when streaming hooks are present, and waits for process exit on the plugin instance's serial queue. A long process can delay later work on that same instance; the queue is per instance, not one global queue for all plugins.
+[Plugin downloads](../../yina/JavascriptAPIHttp.swift#L54) buffer the entire HTTP response before writing it. General HTTP conversion builds both JSON and text representations when available. The HTTP API does not implement request cleanup on plugin unload. [Process execution](../../yina/JavascriptAPIUtils.swift#L151) accumulates stdout/stderr into strings even when streaming hooks are present, and waits for process exit on the plugin instance's serial queue. A long process can delay later work on that same instance; the queue is per instance, not one global queue for all plugins.
 
 **Change:** use streamed/download-to-file transfers, owner-tracked cancellation, and documented optional output limits or file-backed output for large subprocess results. Use process completion notifications rather than occupying the instance queue until exit. Preserve existing response semantics or make limits explicit; do not silently truncate plugin data.
 
@@ -167,19 +167,19 @@ This retains warm capacity based on the historical number of concurrently create
 
 | Area | Current evidence | Next useful action |
 | --- | --- | --- |
-| Playback Settings | `show(for:)` refreshes devices after `bind(to:)`, which already refreshes them when the player changes ([source](../yina/PlaybackSettingsWindowController.swift#L51)). Device queries are synchronous. | Remove the duplicate first-bind query; feed device and selection snapshots through the asynchronous bridge. Coalesce slider writes while preserving the final value. |
-| Inspector and menus | Inspector has a one-second timer with tolerance and correct close cleanup, but property reads occur on main ([source](../yina/InspectorWindowController.swift#L254)). Menu audio/filter queries also wait on mpv. | Use the same cached snapshots; avoid periodic Inspector work when it cannot be seen. Preserve explicit refresh for custom watched properties. |
-| Hidden/occluded rendering | Metal's [presentation check](../yina/ViewLayer.swift#L119) considers layer visibility, bounds, and window existence, not window occlusion. Minimize can pause playback by preference, so impact depends on configuration/PiP. | Measure GPU/frame submissions with covered/minimized windows. If material, skip presentation while still servicing mpv render updates and honoring PiP/snapshots. Do not blindly stop the swap clock or reduce HDR fidelity. |
-| Folder drag/open | [Drag acceptance](../yina/DraggingDetect.swift#L131) resolves aliases and may recursively inspect directories before drop. Generic [openURLs](../yina/PlayerCore.swift#L470) also resolves and enumerates synchronously. Welcome opening already has background preparation. | Accept plausible file drags cheaply; validate/expand asynchronously after drop with cancellation and ordered results. Apply the existing prepared-open approach to other entry points. Test large local trees and unavailable mounts separately from resume. |
-| Subtitle matching | [Series matching](../yina/AutoFileMatcher.swift#L156) compares each subtitle prefix against video prefixes and stores distances. The later force-match stage already caps pair count below 10,000; generation checks already cancel stale work. | Profile large mixed directories, cache filename normalization/lengths, and narrow candidate series before edit-distance work. Keep existing matching semantics and the fallback cap. No claim that this background work caused the resume hang. |
-| First player startup | [HardwareDecodeCapabilities](../yina/HardwareDecodeCapabilities.swift#L62) can wait for its asynchronous initialization. Initialization starts early, reducing normal impact. | Measure a cold launch with immediate open before considering an asynchronous readiness path. This is not the reported already-loaded pause/resume scenario. |
+| Playback Settings | `show(for:)` refreshes devices after `bind(to:)`, which already refreshes them when the player changes ([source](../../yina/PlaybackSettingsWindowController.swift#L51)). Device queries are synchronous. | Remove the duplicate first-bind query; feed device and selection snapshots through the asynchronous bridge. Coalesce slider writes while preserving the final value. |
+| Inspector and menus | Inspector has a one-second timer with tolerance and correct close cleanup, but property reads occur on main ([source](../../yina/InspectorWindowController.swift#L254)). Menu audio/filter queries also wait on mpv. | Use the same cached snapshots; avoid periodic Inspector work when it cannot be seen. Preserve explicit refresh for custom watched properties. |
+| Hidden/occluded rendering | Metal's [presentation check](../../yina/ViewLayer.swift#L119) considers layer visibility, bounds, and window existence, not window occlusion. Minimize can pause playback by preference, so impact depends on configuration/PiP. | Measure GPU/frame submissions with covered/minimized windows. If material, skip presentation while still servicing mpv render updates and honoring PiP/snapshots. Do not blindly stop the swap clock or reduce HDR fidelity. |
+| Folder drag/open | [Drag acceptance](../../yina/DraggingDetect.swift#L131) resolves aliases and may recursively inspect directories before drop. Generic [openURLs](../../yina/PlayerCore.swift#L470) also resolves and enumerates synchronously. Welcome opening already has background preparation. | Accept plausible file drags cheaply; validate/expand asynchronously after drop with cancellation and ordered results. Apply the existing prepared-open approach to other entry points. Test large local trees and unavailable mounts separately from resume. |
+| Subtitle matching | [Series matching](../../yina/AutoFileMatcher.swift#L156) compares each subtitle prefix against video prefixes and stores distances. The later force-match stage already caps pair count below 10,000; generation checks already cancel stale work. | Profile large mixed directories, cache filename normalization/lengths, and narrow candidate series before edit-distance work. Keep existing matching semantics and the fallback cap. No claim that this background work caused the resume hang. |
+| First player startup | [HardwareDecodeCapabilities](../../yina/HardwareDecodeCapabilities.swift#L62) can wait for its asynchronous initialization. Initialization starts early, reducing normal impact. | Measure a cold launch with immediate open before considering an asynchronous readiness path. This is not the reported already-loaded pause/resume scenario. |
 | Recent Documents | Eager startup population was removed; opening the native menu still resolves recent-document URLs. | Measure menu-open latency with unavailable entries; avoid reintroducing eager startup work. |
 
 ## Existing controls worth preserving
 
 - Main Metal rendering already has a dedicated queue. Frame updates check whether rendering is required, and snapshot requests have supersession and a two-second timeout.
 - The normal playback UI timer stops while paused/inactive and has tolerance. The display link is stopped after the existing six-second pause grace period. Shared-show polling is a separate exception described above.
-- Welcome shows a bounded set of cards/recents, does availability/open preparation off-main, cancels stale artwork requests, and shares a two-decoder artwork budget ([FFmpegController](../yina/FFmpegController.m#L31)).
+- Welcome shows a bounded set of cards/recents, does availability/open preparation off-main, cancels stale artwork requests, and shares a two-decoder artwork budget ([FFmpegController](../../yina/FFmpegController.m#L31)).
 - Preview generation is lazy and coalesces to the latest request. The current Metal path does not eagerly build the old full decoded-thumbnail array, so that older audit finding should not be repeated as current behavior.
 - Shared-show reads have traversal/size/entry validation, and submissions coalesce pending current progress while retaining a final save. Improvements must retain these guarantees.
 - Logging is bounded/coalesced and file writing is asynchronous. Inspector's timer and observers are removed on close. Plugin timer and WebSocket cleanup exists. Singleton/long-lived controllers are not automatically leaks.

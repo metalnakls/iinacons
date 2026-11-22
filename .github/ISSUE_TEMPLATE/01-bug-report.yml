@@ -9,19 +9,7 @@ body:
 - type: input
   attributes:
     label: YINA Version
-  validations:
-    required: true
-
-- type: dropdown
-  attributes:
-    label: Release Channel
-    options:
-      - Release
-      - Beta
-      - Nightly
-      - Other
-      - Not Sure
-    description: "If \"Other\" is selected, please specify in the YINA version text field."
+    description: Copy the version and build number from About YINA.
   validations:
     required: true
 
@@ -89,5 +77,4 @@ body:
     label: |
       Optional Actions
     options:
-      - label: I tested with the Nightly build and confirmed the issue is not fixed.
       - label: I tested with the latest version of mpv and confirmed mpv doesn't have this issue.

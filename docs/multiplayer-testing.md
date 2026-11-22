@@ -76,7 +76,7 @@ Watched progress stays white. Settings and system menus retain native appearance
 For the earlier playback work, test repeated Play after pausing (including a long
 pause), fullscreen/windowed transitions at the same video size, primary and
 secondary subtitle selection, PiP subtitles beneath the video, PiP hide/restore,
-and return from PiP to the original fullscreen Space. See [the performance audit](performance-audit-2026-10-29.md),
+and return from PiP to the original fullscreen Space. See [the performance audit](history/performance-audit-2026-10-29.md),
 [subtitle scaling](subtitle-scaling.md), [track controls](track-controls.md),
 [PiP subtitles](pip-subtitles.md), and [PiP lifecycle](pip-window-lifecycle.md).
 

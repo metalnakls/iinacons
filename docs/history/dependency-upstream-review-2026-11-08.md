@@ -11,7 +11,7 @@ player. It does not establish that an upstream change fixes the rare PiP stutter
 
 The main repository still has `origin=https://github.com/iina/iina.git` and a
 separate `yina` remote. Dependency versions are explicitly pinned in
-[`manifest.json`](../other/metal-deps/manifest.json); `build.sh` fetches exact
+[`manifest.json`](../../other/metal-deps/manifest.json); `build.sh` fetches exact
 commits rather than following current branches. Ordinary application builds do
 not update these sources.
 
@@ -91,7 +91,7 @@ changes remain necessary: `audio/out/ao_avfoundation.m` and
 `video/out/hwdec/hwdec_vt_pl.m` have no upstream diff between the pinned mpv source
 and 0.42. The local patch also owns render-context hardware-device registration,
 mapper/frame lifetime, and RA teardown. Carry all of these forward deliberately.
-See [local patch](../other/metal-deps/patches/mpv-metal-macos.patch).
+See [local patch](../../other/metal-deps/patches/mpv-metal-macos.patch).
 
 ## Alternate Metal work: promising, not an adopted upstream backend
 

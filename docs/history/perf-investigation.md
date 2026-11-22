@@ -10,7 +10,7 @@ Working notes for the open CPU / memory issue. Not user documentation.
 
 ## Evidence collected
 
-Two `sample` traces in `yina-traces/` (outside the repo, they are large and
+Two `sample` traces in `yina-traces/` (outside Git, they are large and
 machine-specific):
 
 | File | When | Footprint | Notes |
