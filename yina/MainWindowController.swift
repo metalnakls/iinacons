@@ -155,6 +155,8 @@ class MainWindowController: PlayerWindowController {
   lazy var liveText = LiveTextController(mainWindow: self)
   lazy var interactiveMode = InteractiveModeController(mainWindow: self)
   private var pipTransition = PiPTransitionState()
+  private var pipOpenedBySpaceChange = false
+  private var wasFullscreenOnActiveSpace = false
   var pipStatus: PIPStatus {
     switch pipTransition.phase {
     case .windowed, .waitingForVideo: return .notInPIP
@@ -886,6 +888,10 @@ class MainWindowController: PlayerWindowController {
     }
 
     // add notification observers
+
+    addObserver(to: NSWorkspace.shared.notificationCenter, forName: NSWorkspace.activeSpaceDidChangeNotification) { [weak self] _ in
+      self?.activeSpaceDidChange()
+    }
 
     addObserver(to: .default, forName: NSView.frameDidChangeNotification, object: videoView) { [weak self] _ in
       guard let self else { return }
@@ -1806,6 +1812,7 @@ class MainWindowController: PlayerWindowController {
   func windowDidEnterFullScreen(_ notification: Notification) {
     log("Entered full screen mode")
     fsState.finishAnimating()
+    wasFullscreenOnActiveSpace = window?.isOnActiveSpace == true
 
     titleTextField?.alphaValue = 1
     for view in standardWindowButtons {
@@ -3423,6 +3430,23 @@ extension MainWindowController: PIPViewControllerDelegate {
     DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
   }
 
+  private func activeSpaceDidChange() {
+    guard loaded, case .fullscreen = fsState, let window, window.isVisible else { return }
+    let onActiveSpace = window.isOnActiveSpace
+    guard onActiveSpace != wasFullscreenOnActiveSpace else { return }
+    wasFullscreenOnActiveSpace = onActiveSpace
+
+    let info = player.info
+    guard info.state == .playing, !info.pausedForCache, !player.isPreparingMedia,
+          let track = info.currentTrack(.video), !track.isAlbumart else { return }
+
+    if onActiveSpace {
+      if pipOpenedBySpaceChange { exitPIP() }
+    } else if pipStatus == .notInPIP && !hasPendingPiPEntry {
+      enterPIP(forSpaceChange: true)
+    }
+  }
+
   func togglePIP() {
     if hasPendingPiPEntry { cancelPendingPiPEntry() }
     else if pipStatus == .inPIP { exitPIP() }
@@ -3430,6 +3454,10 @@ extension MainWindowController: PIPViewControllerDelegate {
   }
 
   func enterPIP() {
+    enterPIP(forSpaceChange: false)
+  }
+
+  private func enterPIP(forSpaceChange: Bool) {
     if pipStatus == .intermediate {
       pipTransition.waitForVideo()
       return
@@ -3444,6 +3472,7 @@ extension MainWindowController: PIPViewControllerDelegate {
       return
     }
     guard let session = pipTransition.beginEntry() else { return }
+    pipOpenedBySpaceChange = forSpaceChange
     // Give each native presentation its own identity. Delayed callbacks from a
     // prior controller cannot close or reattach the new session's video view.
     _ = makePiPController(session: session)
@@ -3505,7 +3534,7 @@ extension MainWindowController: PIPViewControllerDelegate {
         isFullscreen: fsState.isFullscreen || window.styleMask.contains(.fullScreen),
         isMiniaturized: window.isMiniaturized,
         preferredAction: Preference.enum(for: .windowBehaviorWhenPip),
-        pausePreference: Preference.bool(for: .pauseWhenPip))
+        pausePreference: !forSpaceChange && Preference.bool(for: .pauseWhenPip))
       switch plan.windowAction {
       case .doNothing:
         break
@@ -3543,6 +3572,7 @@ extension MainWindowController: PIPViewControllerDelegate {
     guard isCurrentPiPController(controller),
           let session = pipTransition.sessionID,
           let isRestoringWindow = pipTransition.completeExit(session) else { return }
+    pipOpenedBySpaceChange = false
     controller.delegate = nil
     stopPiPSubtitleSession()
     restoreSourceWindowAfterPiP(restoringWindow: isRestoringWindow)

@@ -7,7 +7,7 @@ import tempfile
 repo = pathlib.Path(__file__).resolve().parents[2]
 source = (repo / "yina/MainWindowController.swift").read_text()
 start = source.index("  private func reconcilePiPSubtitlePresentation() {")
-end = source.index("\n  func enterPIP() {", start)
+end = source.index("\n  private func activeSpaceDidChange() {", start)
 with tempfile.TemporaryDirectory(prefix="yina-pip-session-") as directory:
     directory = pathlib.Path(directory)
     production = directory / "session.swift"
