@@ -85,6 +85,8 @@ class InitialWindowController: NSWindowController {
   private var isResizingRecentWindow = false
   private var recentLayoutRevision = 0
   private var showFolders: [ShowFolder] = []
+  private var showFolderGeneration: Int?
+  private var pendingShowFolderResume: String?
   private var documentIconCache: [String: NSImage] = [:]
   private var showFolderArtworkCache: [String: (position: Double, artwork: ShowFolderCardArtwork)] = [:]
   private var artworkRequests: [String: WelcomeArtworkRequest] = [:]
@@ -407,8 +409,10 @@ class InitialWindowController: NSWindowController {
   }
 
   @objc private func historyDidUpdate() {
-    guard window?.isVisible == true else { return }
-    reloadData()
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.isShowingWelcome, self.window?.isVisible == true else { return }
+      self.reloadData()
+    }
   }
 
   @objc private func sharedRoomsDidChange() {
@@ -434,6 +438,7 @@ class InitialWindowController: NSWindowController {
 
   @objc private func initialWindowWillClose() {
     isShowingWelcome = false
+    pendingShowFolderResume = nil
     updateShelfWindowVisibility()
     openRequestGeneration &+= 1
     if let token = pendingMediaPreparationToken { player?.abandonMediaPreparation(token) }
@@ -627,6 +632,11 @@ class InitialWindowController: NSWindowController {
       DispatchQueue.main.async { [weak self] in
         guard let self, self.coordinator.isCurrent(generation) else { return }
         self.displayShowFolders(cards, saveSnapshot: true)
+        self.showFolderGeneration = generation
+        if let identity = self.pendingShowFolderResume {
+          self.pendingShowFolderResume = nil
+          self.resumeShowFolder(identity: identity)
+        }
         self.reloadRecents()
 
         // Publish the stable shelf before doing any thumbnail I/O or image
@@ -725,12 +735,22 @@ class InitialWindowController: NSWindowController {
   }
 
   @objc private func openShowFolderCard(_ sender: NSButton) {
-    guard let identifier = sender.identifier?.rawValue,
-          let show = showFolders.first(where: { $0.identityPath == identifier }) else { return }
+    guard let identifier = sender.identifier?.rawValue else { return }
+    resumeShowFolder(identity: identifier)
+  }
+
+  private func resumeShowFolder(identity: String) {
+    // A snapshot can be visible before playback history has refreshed the card.
+    guard showFolderGeneration == coordinator.currentGeneration else {
+      pendingShowFolderResume = identity
+      return
+    }
+    guard let show = showFolders.first(where: { $0.identityPath == identity }) else { return }
     openMedia(show.resumeURL)
   }
 
   private func openMedia(_ url: URL) {
+    pendingShowFolderResume = nil
     openRequestGeneration &+= 1
     let generation = openRequestGeneration
     let player = self.player!
@@ -790,20 +810,10 @@ class InitialWindowController: NSWindowController {
     showFolderShelf.dismissCard(for: show) { [weak self] in
       guard let self else { return }
       self.showFolderShelf.isHidden = self.showFolders.isEmpty
-      self.coordinator.invalidate()
-      self.cancelArtworkRequests()
       self.showFolderShelf.reload(shows: self.showFolders, target: self,
                                  openAction: #selector(self.openShowFolderCard(_:)),
                                  dismissAction: #selector(self.dismissShowFolderCard(_:)))
-      let generation = self.coordinator.currentGeneration
-      let cards = self.showFolders
-      let cachedArtwork = self.showFolderArtworkCache
-      self.availabilityQueue.async { [weak self] in
-        self?.loadShowFolderArtwork(for: cards, generation: generation, cachedArtwork: cachedArtwork)
-      }
-      self.reloadRecents()
-      self.updateRecentLayout(resetScrollPosition: true)
-      self.updateEmptyState()
+      self.reloadData()
     }
   }
 
@@ -1102,7 +1112,7 @@ extension InitialWindowController {
             openRecentItemFromTable(selectedRecentRow)
           }
         } else if let show = showFolders.first {
-          openMedia(show.resumeURL)
+          resumeShowFolder(identity: show.identityPath)
         } else if let room = watchingRooms.first {
           recentListModel.open?(Self.watchingIdentity(room))
         } else if let firstAvailable = recentDocuments.firstIndex(where: \.isAvailable) {

@@ -3,7 +3,7 @@
 import os,pathlib,subprocess,tempfile
 repo=pathlib.Path(__file__).resolve().parents[2]
 welcome=(repo/'yina/InitialWindowController.swift').read_text()
-a=welcome.index('  private func openMedia(');b=welcome.index('\n  private func selectRecentDocument',a)
+a=welcome.index('  private func openMedia(');b=welcome.index('\n  }',a)+4
 open_method=welcome[a:b].replace('private func','func',1)
 a=welcome.index('  private let mediaOpenQueue:');b=welcome.index('\n  private var openRequestGeneration',a)
 queue=welcome[a:b]
@@ -30,6 +30,10 @@ class Utility {
 }
 class FakePlayer {
  var opened:[URL]=[]
+ var preparation:UInt64=0
+ func beginMediaPreparation(_ url:URL)->UInt64 {preparation += 1;return preparation}
+ func completeMediaPreparation(_ token:UInt64)->Bool {preparation == token}
+ func abandonMediaPreparation(_ token:UInt64) {}
  func isBDFolder(_ url:URL)->Bool {false}
  func getPlayableFiles(in urls:[URL])->[URL]{urls}
 '''+prepare+'''
@@ -42,6 +46,8 @@ class Probe {
  var player:FakePlayer! = FakePlayer()
  var window:FakeWindow? = FakeWindow()
  var openRequestGeneration=0
+ var pendingMediaPreparationToken:UInt64?
+ var pendingShowFolderResume:String?
 '''+queue+'\n'+open_method+'''
 }
 let probe=Probe();let root=CommandLine.arguments[1]
