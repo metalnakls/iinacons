@@ -698,8 +698,10 @@ private final class ShowFolderPastelBlobView: NSView {
 }
 
 private final class ShowFolderArtworkView: NSView {
+  private let previousImageLayer = CALayer()
   private let imageLayer = CALayer()
   private let placeholderView = ShowFolderPastelBlobView()
+  private var imageRevision = 0
 
   var artwork: ShowFolderCardArtwork? {
     didSet { updateImage() }
@@ -720,10 +722,12 @@ private final class ShowFolderArtworkView: NSView {
       placeholderView.topAnchor.constraint(equalTo: topAnchor),
       placeholderView.bottomAnchor.constraint(equalTo: bottomAnchor),
     ])
-    imageLayer.contentsGravity = .resizeAspectFill
-    imageLayer.masksToBounds = true
+    for previewLayer in [previousImageLayer, imageLayer] {
+      previewLayer.contentsGravity = .resizeAspectFill
+      previewLayer.masksToBounds = true
+      layer?.addSublayer(previewLayer)
+    }
     imageLayer.opacity = 0
-    layer?.addSublayer(imageLayer)
   }
 
   override func layout() {
@@ -731,46 +735,45 @@ private final class ShowFolderArtworkView: NSView {
     let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    imageLayer.frame = bounds
-    imageLayer.contentsScale = scale
+    for previewLayer in [previousImageLayer, imageLayer] {
+      previewLayer.frame = bounds
+      previewLayer.contentsScale = scale
+    }
     CATransaction.commit()
     placeholderView.needsDisplay = true
   }
 
   private func updateImage() {
+    imageRevision &+= 1
+    let revision = imageRevision
     imageLayer.removeAnimation(forKey: "previewFade")
-    guard let artwork else {
-      imageLayer.contents = nil
-      imageLayer.opacity = 0
-      placeholderView.isHidden = false
-      return
-    }
-    let wasEmpty = imageLayer.contents == nil
     let reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ||
       AppEnvironment.defaults.bool(forKey: "disableAnimations")
+    let previous = imageLayer.contents
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    if !wasEmpty && !reducedMotion {
-      let transition = CATransition()
-      transition.type = .fade
-      transition.duration = 2
-      transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-      imageLayer.add(transition, forKey: "previewCrossfade")
-    } else {
-      imageLayer.removeAnimation(forKey: "previewCrossfade")
-    }
-    imageLayer.contents = artwork.image
-    imageLayer.opacity = 1
-    placeholderView.isHidden = true
+    previousImageLayer.contents = artwork != nil && !reducedMotion ? previous : nil
+    imageLayer.contents = artwork?.image
+    imageLayer.opacity = artwork == nil ? 0 : 1
+    placeholderView.isHidden = artwork != nil
     CATransaction.commit()
-    if wasEmpty && !reducedMotion {
-      let fade = CABasicAnimation(keyPath: "opacity")
-      fade.fromValue = 0
-      fade.toValue = 1
-      fade.duration = 0.2
-      fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-      imageLayer.add(fade, forKey: "previewFade")
+    guard artwork != nil, !reducedMotion else { return }
+
+    let fade = CABasicAnimation(keyPath: "opacity")
+    fade.fromValue = 0
+    fade.toValue = 1
+    fade.duration = previous == nil ? 0.2 : 2
+    fade.timingFunction = CAMediaTimingFunction(name: previous == nil ? .easeOut : .easeInEaseOut)
+    CATransaction.begin()
+    CATransaction.setCompletionBlock { [weak self] in
+      guard let self, self.imageRevision == revision else { return }
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      self.previousImageLayer.contents = nil
+      CATransaction.commit()
     }
+    imageLayer.add(fade, forKey: "previewFade")
+    CATransaction.commit()
   }
 
   required init?(coder: NSCoder) {
