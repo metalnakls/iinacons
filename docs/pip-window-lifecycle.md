@@ -4,6 +4,8 @@ Entering PiP from full screen keeps YINA's original full screen window in its na
 
 Switching away from the fullscreen Space opens PiP while a video is playing and keeps playback running. Switching back during playback closes that PiP session and restores the video to the fullscreen window. PiP opened manually keeps its regular behavior.
 
+When the fullscreen window’s Space is already active, an automatic return passes that window to the native PiP controller without separately activating YINA. The native controller determines the animation timing.
+
 For a windowed host, the existing PiP preference still chooses whether to keep the window visible, hide it, or minimize it. An already minimized window stays minimized. The pause-on-PiP preference remains independent of that window action. Closing PiP activates the app only when restoring a hidden, minimized, or full screen host; a visible windowed host is left in place.
 
 The system PiP controller retains ownership of its own window placement and chrome timing. YINA uses the original host as the native replacement window and does not move either window between Spaces. The entry policy is covered by a standalone test. Actual cross-Space return animation and system control auto-hide timing remain unverified in a signed app runtime.

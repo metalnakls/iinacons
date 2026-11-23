@@ -3630,11 +3630,13 @@ extension MainWindowController: PIPViewControllerDelegate {
       pip.replacementRect = newVideoSize.centeredRect(in: .init(origin: .zero, size: window.frame.size))
       pip.replacementWindow = window
 
-      // Bring the window to the front and deminiaturize it
-      if isWindowHidden || window.isMiniaturized || window.styleMask.contains(.fullScreen) {
+      // A Space-driven return already has its replacement window onscreen.
+      let returningToActiveSpace = pipOpenedBySpaceChange && window.isOnActiveSpace
+      if isWindowHidden || window.isMiniaturized ||
+        (window.styleMask.contains(.fullScreen) && !returningToActiveSpace) {
         NSApp.activate(ignoringOtherApps: true)
       }
-      window.deminiaturize(pip)
+      if window.isMiniaturized { window.deminiaturize(pip) }
     } else {
       pip.replacementWindow = nil
       pip.replacementRect = .zero
