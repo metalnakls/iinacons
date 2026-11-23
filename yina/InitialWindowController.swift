@@ -58,6 +58,7 @@ class InitialWindowController: NSWindowController {
 
   private let observedPrefKeys: [Preference.Key] = [.themeMaterial]
   private let availabilityQueue = DispatchQueue(label: "YINAInitialWindowAvailability", qos: .utility)
+  private let artworkQueue = DispatchQueue(label: "YINAInitialWindowArtwork", qos: .utility)
   private let recentDocumentsQueue = DispatchQueue(label: "YINAInitialWindowRecents", qos: .utility)
   private let mediaOpenQueue: OperationQueue = {
     let queue = OperationQueue()
@@ -88,7 +89,8 @@ class InitialWindowController: NSWindowController {
   private var showFolderGeneration: Int?
   private var pendingShowFolderResume: String?
   private var documentIconCache: [String: NSImage] = [:]
-  private var showFolderArtworkCache: [String: (position: Double, artwork: ShowFolderCardArtwork)] = [:]
+  private typealias CachedShowArtwork = (position: Double?, artwork: ShowFolderCardArtwork)
+  private var showFolderArtworkCache: [URL: CachedShowArtwork] = [:]
   private var artworkRequests: [String: WelcomeArtworkRequest] = [:]
 
   override func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey : Any]?, context: UnsafeMutableRawPointer?) {
@@ -643,7 +645,7 @@ class InitialWindowController: NSWindowController {
         // processing. The serial utility queue then fills these existing
         // cards; it never changes their count or geometry.
         let cachedArtwork = self.showFolderArtworkCache
-        self.availabilityQueue.async { [weak self] in
+        self.artworkQueue.async { [weak self] in
           self?.loadShowFolderArtwork(for: cards, generation: generation, cachedArtwork: cachedArtwork)
         }
       }
@@ -651,67 +653,41 @@ class InitialWindowController: NSWindowController {
   }
 
   private func loadShowFolderArtwork(for cards: [ShowFolder], generation: Int,
-                                     cachedArtwork: [String: (position: Double, artwork: ShowFolderCardArtwork)]) {
-    var preparedCache: [String: (position: Double, artwork: ShowFolderCardArtwork)] = [:]
-    var artworkByPath: [String: ShowFolderCardArtwork] = [:]
-    var artworkRequests: [ShowFolder] = []
+                                     cachedArtwork: [URL: CachedShowArtwork]) {
     for show in cards {
-      let cacheKey = WelcomeArtworkRequest.cacheName(for: show)
-      if let cached = cachedArtwork[cacheKey], abs(cached.position - show.position) <= 1 {
-        artworkByPath[show.identityPath] = cached.artwork
+      if let position = cachedArtwork[show.resumeURL]?.position, abs(position - show.position) <= 1 {
         continue
       }
+      let cacheKey = WelcomeArtworkRequest.cacheName(for: show)
       ThumbnailCache.importLegacyPreview(forName: cacheKey, forVideo: show.resumeURL)
       ThumbnailCache.importLegacyPreview(forName: show.thumbnailCacheName, forVideo: show.resumeURL)
-      // Only one frame is needed here. Decoding the whole catalog and keeping a
-      // single image costs megabytes per card and is repeated on every rescan.
-      let highResolutionThumbnail = ThumbnailCache.fileIsCached(forName: cacheKey, forVideo: show.resumeURL, allowUnavailableVideo: true)
-        ? ThumbnailCache.readOne(forName: cacheKey, nearest: show.position, maximumDistance: 1)
-        : nil
-      let targetTime = show.position
-      let cachedFrame = highResolutionThumbnail == nil && ThumbnailCache.fileIsCached(forName: show.thumbnailCacheName, forVideo: show.resumeURL, allowUnavailableVideo: true)
-        ? ThumbnailCache.readOne(forName: show.thumbnailCacheName, nearest: targetTime)
-        : nil
-      if let thumbnail = highResolutionThumbnail ?? cachedFrame,
-         let artwork = ShowFolderCardArtwork.make(from: thumbnail) {
-        artworkByPath[show.identityPath] = artwork
-        if highResolutionThumbnail != nil && Self.isBackingScaleSufficient(thumbnail) {
-          preparedCache[cacheKey] = (show.position, artwork)
-        } else {
-          // Show the available preview now and upgrade it without leaving the card blank.
-          artworkRequests.append(show)
-        }
-      } else {
-        artworkRequests.append(show)
-      }
-    }
 
-    DispatchQueue.main.async { [weak self] in
-      guard let self, self.coordinator.isCurrent(generation) else { return }
-      self.showFolderArtworkCache.merge(preparedCache) { _, prepared in prepared }
-      for show in cards where self.showFolders.contains(where: {
-        $0.identityPath == show.identityPath && $0.resumeURL == show.resumeURL && $0.position == show.position
-      }) {
-        if let artwork = artworkByPath[show.identityPath] {
+      let savedFrame = ThumbnailCache.fileIsCached(forName: cacheKey, forVideo: show.resumeURL, allowUnavailableVideo: true)
+        ? ThumbnailCache.readOneFrame(forName: cacheKey, nearest: show.position) : nil
+      let fallback = savedFrame == nil && cachedArtwork[show.resumeURL] == nil &&
+        ThumbnailCache.fileIsCached(forName: show.thumbnailCacheName, forVideo: show.resumeURL, allowUnavailableVideo: true)
+        ? ThumbnailCache.readOne(forName: show.thumbnailCacheName, nearest: show.position) : nil
+      let savedPosition = savedFrame?.position
+      let artwork: ShowFolderCardArtwork?
+      if let savedPosition, cachedArtwork[show.resumeURL]?.position == savedPosition {
+        artwork = nil
+      } else {
+        artwork = (savedFrame?.image ?? fallback).flatMap(ShowFolderCardArtwork.make)
+      }
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.coordinator.isCurrent(generation), self.showFolders.contains(show) else { return }
+        if let artwork {
+          self.showFolderArtworkCache[show.resumeURL] = (savedPosition, artwork)
           self.showFolderShelf.setThumbnail(artwork, for: show)
         }
+        if savedPosition.map({ abs($0 - show.position) <= 1 }) != true {
+          self.requestArtwork(for: show, generation: generation)
+        }
       }
-      artworkRequests.filter { requested in
-        self.showFolders.contains(where: {
-          $0.identityPath == requested.identityPath && $0.resumeURL == requested.resumeURL && $0.position == requested.position
-        })
-      }.forEach { self.requestArtwork(for: $0, generation: generation) }
     }
-  }
-
-  private static func isBackingScaleSufficient(_ image: NSImage) -> Bool {
-    var rect = NSRect(origin: .zero, size: image.size)
-    guard let cgImage = image.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return false }
-    return cgImage.width >= 960 && cgImage.height >= 512
   }
 
   private func requestArtwork(for show: ShowFolder, generation: Int) {
-    let cacheName = WelcomeArtworkRequest.cacheName(for: show)
     if let existing = artworkRequests[show.identityPath] {
       guard !existing.matches(show) else { return }
       existing.cancel()
@@ -727,7 +703,7 @@ class InitialWindowController: NSWindowController {
               $0.identityPath == show.identityPath && $0.resumeURL == show.resumeURL && $0.position == show.position
             }),
             let artwork else { return }
-      self.showFolderArtworkCache[cacheName] = (show.position, artwork)
+      self.showFolderArtworkCache[show.resumeURL] = (show.position, artwork)
       self.showFolderShelf.setThumbnail(artwork, for: show)
     }
     artworkRequests[show.identityPath] = request
@@ -849,7 +825,7 @@ class InitialWindowController: NSWindowController {
       displayShowFolders(cachedCards, saveSnapshot: false)
       let generation = coordinator.currentGeneration
       let cachedArtwork = showFolderArtworkCache
-      availabilityQueue.async { [weak self] in
+      artworkQueue.async { [weak self] in
         self?.loadShowFolderArtwork(for: cachedCards, generation: generation, cachedArtwork: cachedArtwork)
       }
     }
@@ -888,6 +864,13 @@ class InitialWindowController: NSWindowController {
                            target: self,
                            openAction: #selector(openShowFolderCard(_:)),
                            dismissAction: #selector(dismissShowFolderCard(_:)))
+    let visibleEpisodes = Set(cards.map(\.resumeURL))
+    showFolderArtworkCache = showFolderArtworkCache.filter { visibleEpisodes.contains($0.key) }
+    for show in cards {
+      if let cached = showFolderArtworkCache[show.resumeURL] {
+        showFolderShelf.setThumbnail(cached.artwork, for: show)
+      }
+    }
     if previousCardIdentities != cardIdentities {
       showFolderShelf.resetHorizontalScrollPosition()
     }

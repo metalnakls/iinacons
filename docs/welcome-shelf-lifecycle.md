@@ -9,3 +9,7 @@ The welcome controller now owns an explicit showing/closing state. Close clears 
 ## Episode resume
 
 The shelf can show its saved snapshot while history refreshes in the background. Mouse and keyboard resume requests wait for that refresh, then resolve the chosen card against current history. The player still reads the episode’s saved timestamp from mpv. `python3 other/tests/welcome-episode-resume-smoke.py` checks the stale-card click.
+
+## Episode previews
+
+The shelf restores previews independently of the history scan. It can show the latest cached frame for an episode while it generates a sharper or more current frame. The previous image stays visible until its replacement arrives, then the artwork crossfades over two seconds. Reduce Motion and Disable Animations skip the crossfade.

@@ -542,18 +542,14 @@ final class ShowFolderCardView: NSView {
   }
 
   func setThumbnail(_ artwork: ShowFolderCardArtwork) {
+    guard artworkView.artwork?.image !== artwork.image else { return }
     artworkView.artwork = artwork
     hasThumbnail = true
     updateThumbnailPresentation()
   }
 
   func update(show: ShowFolder) {
-    let thumbnailChanged = self.show.thumbnailCacheName != show.thumbnailCacheName
     self.show = show
-    if thumbnailChanged {
-      artworkView.artwork = nil
-      hasThumbnail = false
-    }
     titleLabel.stringValue = show.primaryTitle
     episodeLabel.stringValue = show.secondaryTitle
     button.identifier = NSUserInterfaceItemIdentifier(show.identityPath)
@@ -750,11 +746,23 @@ private final class ShowFolderArtworkView: NSView {
       return
     }
     let wasEmpty = imageLayer.contents == nil
+    let reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ||
+      AppEnvironment.defaults.bool(forKey: "disableAnimations")
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    if !wasEmpty && !reducedMotion {
+      let transition = CATransition()
+      transition.type = .fade
+      transition.duration = 2
+      transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+      imageLayer.add(transition, forKey: "previewCrossfade")
+    } else {
+      imageLayer.removeAnimation(forKey: "previewCrossfade")
+    }
     imageLayer.contents = artwork.image
     imageLayer.opacity = 1
     placeholderView.isHidden = true
-    let reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ||
-      AppEnvironment.defaults.bool(forKey: "disableAnimations")
+    CATransaction.commit()
     if wasEmpty && !reducedMotion {
       let fade = CABasicAnimation(keyPath: "opacity")
       fade.fromValue = 0

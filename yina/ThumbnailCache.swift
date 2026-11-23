@@ -192,6 +192,11 @@ class ThumbnailCache {
   /// - Returns: the requested preview, or `nil` when the file cannot be read.
   static func readOne(forName name: String, nearest targetTime: Double? = nil,
                       maximumDistance: Double? = nil) -> NSImage? {
+    readOneFrame(forName: name, nearest: targetTime, maximumDistance: maximumDistance)?.image
+  }
+
+  static func readOneFrame(forName name: String, nearest targetTime: Double? = nil,
+                           maximumDistance: Double? = nil) -> (image: NSImage, position: Double)? {
     guard targetTime?.isFinite != false,
           maximumDistance.map({ $0.isFinite && $0 >= 0 && targetTime != nil }) != false else { return nil }
     let pathURL = urlFor(name)
@@ -223,7 +228,7 @@ class ThumbnailCache {
       deleteCacheFile(at: pathURL)
       return nil
     }
-    return image
+    return (image, selected.timestamp)
   }
 
   private struct FrameHeader {
