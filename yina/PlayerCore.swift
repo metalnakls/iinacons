@@ -644,6 +644,7 @@ class PlayerCore: NSObject {
   }
 
   func loadPlugins() {
+    guard IINA_ENABLE_PLUGIN_SYSTEM else { return }
     pluginMap.removeAll()
     plugins = JavascriptPlugin.plugins.compactMap { plugin in
       guard plugin.enabled else { return nil }
@@ -654,6 +655,7 @@ class PlayerCore: NSObject {
   }
 
   func reloadPlugin(_ plugin: JavascriptPlugin, forced: Bool = false) {
+    guard IINA_ENABLE_PLUGIN_SYSTEM else { return }
     let id = plugin.identifier
     if let _ = pluginMap[id] {
       if plugin.enabled {

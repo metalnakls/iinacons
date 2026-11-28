@@ -1069,7 +1069,9 @@ class MainWindowController: PlayerWindowController {
   }
 
   private func setupOSCToolbarButtons(_ buttons: [Preference.ToolBarButton]) {
-    let effectiveButtons = buttons.filter { $0 != .liveText || Preference.isLiveTextEnabled }
+    let effectiveButtons = buttons.filter {
+      ($0 != .liveText || Preference.isLiveTextEnabled) && ($0 != .plugins || IINA_ENABLE_PLUGIN_SYSTEM)
+    }
     oscToolbarView.views.forEach { oscToolbarView.removeView($0) }
     let liveTextEnabled = Preference.bool(for: .enableLiveText)
     for buttonType in effectiveButtons {
@@ -3100,6 +3102,7 @@ class MainWindowController: PlayerWindowController {
     case .screenshot:
       player.screenshot()
     case .plugins:
+      guard IINA_ENABLE_PLUGIN_SYSTEM else { return }
       sidebars.show(sidebar: .plugins)
     case .liveText:
       Preference.set(!Preference.bool(for: .enableLiveText), for: .enableLiveText)
