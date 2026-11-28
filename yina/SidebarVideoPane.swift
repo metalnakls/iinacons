@@ -143,6 +143,7 @@ class SidebarVideoPane: SidebarScrollView {
 
   @objc private func hdrAction(_ sender: NSSwitch) {
     self.player.info.hdrEnabled = sender.state == .on
+    self.player.postNotification(.yinaHDRChanged)
     self.player.refreshEdrMode()
   }
 }

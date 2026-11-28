@@ -70,6 +70,7 @@ class VideoView: NSView {
 
   // cached indicator to prevent unnecessary updates of DisplayLink
   var currentDisplay: CGDirectDisplayID?
+  var lowPowerMode: Bool { ProcessInfo.processInfo.isLowPowerModeEnabled }
   private var currentDisplaySupportsEDR: Bool?
   private var edrRefreshGeneration: UInt64 = 0
   private var edrSourceMetadata: [String: String] = [:]
@@ -616,32 +617,55 @@ extension VideoView {
       NSScreen.logEDR("Refreshing HDR for \(player.subsystem.rawValue) on display\(displayId)",
                       screen, subsystem: hdrSubsystem)
     }
+#if IINA_ENABLE_METAL_RENDERER
+    // ColorSync can map PQ/HLG drawables to the current display headroom as it changes,
+    // including while paused. No conversion from the screen's relative headroom to nits.
+    videoLayer.toneMapMode = lowPowerMode ? .ifSupported : .automatic
+#endif
     // Missing source metadata is not proof of SDR. Never enable expansion while
     // opening/seeking between sources before mpv has reported the transfer function.
     guard let gamma = edrSourceMetadata[MPVProperty.videoParamsGamma],
           !gamma.isEmpty, gamma != "unknown", gamma != "auto" else {
-      setRenderFlag(MPVOption.GPURendererOptions.inverseToneMapping, false)
+      resetEdrForNewFile()
+      if player.info.vid == 0 { setICCProfile() }
       return
     }
     let edrEnabled: Bool?
-    if isHDRVideo() {
+    let sourceIsHDR = isHDRVideo()
+    if sourceIsHDR {
       edrEnabled = requestEdrMode()
       setToneMappingForHDR(passthrough: edrEnabled == true)
     } else {
 #if IINA_ENABLE_METAL_RENDERER
-      edrEnabled = Preference.bool(for: .enableToneMapping) ? requestEdrModeForSDR() : false
+      edrEnabled = !lowPowerMode && Preference.bool(for: .enableToneMapping) ? requestEdrModeForSDR() : false
 #else
       edrEnabled = false
 #endif
       setToneMappingForSDR(usingEDR: edrEnabled == true)
     }
     let edrAvailable = edrEnabled != false
-    if player.info.hdrAvailable != edrAvailable {
+    if player.info.hdrAvailable != edrAvailable || player.info.sourceIsHDR != sourceIsHDR {
+      player.info.sourceIsHDR = sourceIsHDR
       player.info.hdrAvailable = edrAvailable
       player.postNotification(.yinaHDRChanged)
     }
     if edrEnabled != true { setICCProfile() }
     player.mainWindow.updateOSCExtendedDynamicRange()
+  }
+
+  // Clear expansion while keeping the swapchain transfer until the next source is known.
+  // Switching an HDR-to-HDR transition through SDR makes the display ramp up again.
+  func resetEdrForNewFile() {
+    edrRefreshGeneration &+= 1
+    edrSourceMetadata.removeAll()
+    setRenderFlag(MPVOption.GPURendererOptions.inverseToneMapping, false)
+    setRenderString(MPVOption.GPURendererOptions.targetPeak, "auto")
+    setRenderString(MPVOption.GPURendererOptions.toneMapping, "auto")
+    if player.info.sourceIsHDR || player.info.hdrAvailable {
+      player.info.sourceIsHDR = false
+      player.info.hdrAvailable = false
+      player.postNotification(.yinaHDRChanged)
+    }
   }
 
   /// Returns `true` if the video being played is a HDR video.
@@ -749,6 +773,11 @@ extension VideoView {
     setRenderFlag(MPVOption.GPURendererOptions.inverseToneMapping, false)
     // Native HDR uses source metadata. Do not remap it to an inferred display
     // peak here and then have ColorSync map that output to the display again.
+    if lowPowerMode {
+      setRenderString(MPVOption.GPURendererOptions.targetPeak, "auto")
+      setRenderString(MPVOption.GPURendererOptions.toneMapping, "auto")
+      return
+    }
     guard !passthrough, Preference.bool(for: .enableToneMapping) else {
       // Reset options to their defaults.
       setRenderOptionToDefault(MPVOption.GPURendererOptions.targetPeak)

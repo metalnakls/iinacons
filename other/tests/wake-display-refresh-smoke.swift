@@ -41,10 +41,17 @@ final class FakeInfo {
   struct State { var loaded = true }
   var state = State()
   var currentURL = URL(fileURLWithPath: "/generated-a.mkv")
+  var vid: Int? = 1
+  var sourceIsHDR = false
   var hdrAvailable = false
   var hdrEnabled = true
 }
+struct FakeTrace {
+  func sample(_ event: String) {}
+  func record(_ event: String, _ detail: String) {}
+}
 final class FakeMainWindow {
+  var pipTransitionTrace: FakeTrace?
   var loaded = true
   var window: FakeWindow? = FakeWindow()
   func updateOSCExtendedDynamicRange() {}
@@ -83,6 +90,8 @@ final class VideoView {
   var window: FakeWindow? = FakeWindow()
   var currentDisplay: CGDirectDisplayID? = 1
   var currentDisplaySupportsEDR: Bool? = true
+  let videoLayer = CAMetalLayer()
+  var lowPowerMode = false
   var edrRefreshGeneration: UInt64 = 0
   var edrSourceMetadata: [String: String] = [:]
   func currentICCProfilePath() -> String? { nil }
@@ -120,6 +129,43 @@ final class VideoView {
           case .string("pq")? = engine.writes[MPVOption.GPURendererOptions.targetTrc] else {
       fatalError("Native HDR must retain its transfer without SDR expansion")
     }
+    let policyView = VideoView()
+    let policyEngine = policyView.player.mpv!
+    func apply(_ values: [String: String]) {
+      policyView.refreshEdrMode()
+      policyEngine.callbacks.last!(values)
+    }
+    let sdr = [MPVProperty.videoParamsGamma: "bt.1886"]
+    apply(sdr)
+    policyView.resetEdrForNewFile()
+    guard case .flag(false)? = policyEngine.writes[MPVOption.GPURendererOptions.inverseToneMapping],
+          case .string("auto")? = policyEngine.writes[MPVOption.GPURendererOptions.targetPeak] else {
+      fatalError("A new file inherited SDR expansion before its metadata arrived")
+    }
+    policyView.lowPowerMode = true
+    apply(hdr)
+    precondition(policyView.player.info.sourceIsHDR && policyView.player.info.hdrAvailable)
+    guard policyView.videoLayer.toneMapMode == .ifSupported,
+          case .string("auto")? = policyEngine.writes[MPVOption.GPURendererOptions.targetPeak],
+          case .string("pq")? = policyEngine.writes[MPVOption.GPURendererOptions.targetTrc] else {
+      fatalError("Low Power Mode must delegate HDR highlight mapping to the display")
+    }
+    apply(sdr)
+    guard case .flag(false)? = policyEngine.writes[MPVOption.GPURendererOptions.inverseToneMapping] else {
+      fatalError("Low Power Mode expanded SDR")
+    }
+    policyView.lowPowerMode = false
+    apply(hdr)
+    precondition(policyView.videoLayer.toneMapMode == .automatic)
+    guard case .string("auto")? = policyEngine.writes[MPVOption.GPURendererOptions.targetPeak] else {
+      fatalError("Leaving Low Power Mode retained the peak limit")
+    }
+    policyView.player.info.hdrEnabled = false
+    apply(hdr)
+    precondition(policyView.player.info.sourceIsHDR && policyView.player.info.hdrAvailable)
+    policyView.window!.screen!.maximumPotentialExtendedDynamicRangeColorComponentValue = 1
+    apply(hdr)
+    precondition(policyView.player.info.sourceIsHDR && !policyView.player.info.hdrAvailable)
     view.window!.screen!.displayId = 2
     let displayStart = ProcessInfo.processInfo.systemUptime
     view.updateDisplayLink()

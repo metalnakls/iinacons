@@ -144,6 +144,7 @@ class PlaybackInfo {
   var hwdecEnabled: Bool {
     hwdec != "no"
   }
+  var sourceIsHDR = false
   var hdrAvailable: Bool = false
   var hdrEnabled: Bool = true
 

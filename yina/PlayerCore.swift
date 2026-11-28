@@ -2858,6 +2858,7 @@ class PlayerCore: NSObject {
   func fileStarted(path: String, identity: PlaybackTransport.Media) -> Bool {
     guard transport.fileStarted(identity, pauseWhenOpen: Preference.bool(for: .pauseWhenOpen)) else { return false }
     publishTransport()
+    if mainWindow.loaded { mainWindow.videoView.resetEdrForNewFile() }
     mpv.needRecordSeekTime = false
     mpv.recordedSeekTimeListener = nil
     ffmpegController.cancelThumbnailGeneration()
@@ -3088,6 +3089,7 @@ class PlayerCore: NSObject {
         AppDelegate.shared.noteNewRecentDocumentURL(url)
       }
     }
+    refreshEdrMode()
     postNotification(.yinaFileLoaded)
     DispatchQueue.main.async { [weak self] in self?.sharedShow.start() }
     events.emit(.fileLoaded, data: info.currentURL?.absoluteString ?? "")

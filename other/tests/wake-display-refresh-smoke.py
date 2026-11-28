@@ -25,6 +25,6 @@ with tempfile.TemporaryDirectory(prefix="yina-wake-display-") as directory:
     swift.write_text(fixture + production)
     binary = root / "refresh"
     subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-D", "IINA_ENABLE_METAL_RENDERER",
-                    "-module-cache-path", "/private/tmp/yina-event-module-cache",
+                    "-module-cache-path", str(root / "ModuleCache"),
                     str(swift), "-o", str(binary)], check=True)
     subprocess.run([str(binary)], check=True, timeout=10)

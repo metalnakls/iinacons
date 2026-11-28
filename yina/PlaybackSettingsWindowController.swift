@@ -93,7 +93,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
       audioDevice = "auto"
       deviceRefreshGeneration &+= 1
       let names: [Notification.Name] = [
-        .yinaTracklistChanged, .yinaVIDChanged, .yinaAIDChanged, .yinaSIDChanged,
+        .yinaHDRChanged, .yinaTracklistChanged, .yinaVIDChanged, .yinaAIDChanged, .yinaSIDChanged,
         .yinaVideoEqualizerChanged, .yinaAFChanged, .yinaSubVisibilityChanged, .yinaSubDelayChanged,
         .yinaFileLoaded, .yinaPlayerStopped, .yinaPlayerShutdown,
       ]
@@ -126,6 +126,9 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     snapshot.audioDevices = audioDevices
     snapshot.audioDevice = audioDevice
     snapshot.subtitleTracks = tracks(.sub)
+    snapshot.sourceIsHDR = info.state.loaded && info.sourceIsHDR
+    snapshot.hdrAvailable = info.hdrAvailable
+    snapshot.hdrEnabled = info.hdrAvailable && info.hdrEnabled
     snapshot.videoID = info.vid ?? 0
     snapshot.audioID = info.aid ?? 0
     snapshot.subtitleID = info.sid ?? 0
@@ -185,6 +188,10 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     }
     guard let player, player.info.state.active else { return }
     switch action {
+    case .hdr(let enabled):
+      player.info.hdrEnabled = enabled
+      player.postNotification(.yinaHDRChanged)
+      player.refreshEdrMode()
     case .image(let index, let value):
       let options: [PlayerCore.VideoEqualizerType] = [.brightness, .contrast, .saturation, .gamma, .hue]
       guard options.indices.contains(index) else { return }

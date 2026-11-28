@@ -51,6 +51,7 @@ final class Player {
 }
 final class Probe {
   let player: Player
+  var lowPowerMode = false
   var edrSourceMetadata: [String: String] = [:]
   init(_ gamma: String?, _ primaries: String?) {
     player = Player(MPV(gamma, primaries))
@@ -72,6 +73,9 @@ for (gamma, primaries) in [("pq", "bt.2020"), ("pq", "bt.709"),
   probe.player.mpv!.options = ["inverse": "yes", "peak": "1600", "algorithm": "reinhard"]
   probe.setToneMappingForHDR(passthrough: true)
   precondition(probe.player.mpv!.options == ["inverse": "no", "peak": "default", "algorithm": "default"])
+  probe.lowPowerMode = true
+  probe.setToneMappingForHDR(passthrough: true)
+  precondition(probe.player.mpv!.options == ["inverse": "no", "peak": "auto", "algorithm": "auto"])
   probe.applyTransfer()
   precondition(probe.player.mpv!.options["transfer"] == gamma, "Metal needs an explicit source PQ/HLG transfer")
 }

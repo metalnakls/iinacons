@@ -904,6 +904,11 @@ class MainWindowController: PlayerWindowController {
       }
     }
 
+    addObserver(to: .default, forName: .NSProcessInfoPowerStateDidChange) { [weak self] _ in
+      self?.player.refreshEdrMode()
+      self?.updateOSCExtendedDynamicRange()
+    }
+
     addObserver(to: .default, forName: NSApplication.didChangeScreenParametersNotification) { [weak self] _ in
       guard let self else { return }
       self.updateOSCExtendedDynamicRange()
@@ -1095,7 +1100,7 @@ class MainWindowController: PlayerWindowController {
   }
 
   func updateOSCExtendedDynamicRange(force: Bool = false) {
-    let enabled = player.info.hdrEnabled
+    let enabled = player.info.hdrEnabled && !ProcessInfo.processInfo.isLowPowerModeEnabled
     let screen = window?.screen
     let headroom = OSCExtendedDynamicRange.headroom(
       hdrEnabled: enabled,
@@ -3152,7 +3157,7 @@ class MainWindowController: PlayerWindowController {
     if canPreview {
 #if !IINA_ENABLE_METAL_RENDERER
       if let image = player.info.getThumbnail(forSecond: previewTime.second)?.image {
-        thumbnailPeekView.setImage(image, rotation: rotation, hdrEnabled: player.info.hdrEnabled)
+        thumbnailPeekView.setImage(image, rotation: rotation, hdrEnabled: player.info.hdrEnabled && !ProcessInfo.processInfo.isLowPowerModeEnabled)
         thumbnailPeekView.isHidden = false
       }
 #endif
