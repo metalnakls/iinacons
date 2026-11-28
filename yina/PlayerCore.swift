@@ -1557,7 +1557,9 @@ class PlayerCore: NSObject {
     if let duration = info.videoDuration?.second,
       duration > 0 {
       percent = percent.clamped(to: 0..<100)
-      sharedPlaybackControlChanged(.seek(duration * percent / 100))
+      let target = duration * percent / 100
+      if submitSharedSeek(to: target) { return }
+      sharedPlaybackControlChanged(.seek(target))
     } else {
       sharedPlaybackControlChanged()
     }
@@ -1573,7 +1575,9 @@ class PlayerCore: NSObject {
       return
     }
     if let position = info.videoPosition?.second {
-      sharedPlaybackControlChanged(.seek(position + relativeSecond))
+      let target = position + relativeSecond
+      if submitSharedSeek(to: target) { return }
+      sharedPlaybackControlChanged(.seek(target))
     } else { sharedPlaybackControlChanged() }
     if MainActor.assumeIsolated({ sharedShow.requiresExactSharedShowSeek }) {
       submitSeek(["seek", String(relativeSecond), "relative+exact"])
@@ -1612,15 +1616,23 @@ class PlayerCore: NSObject {
       DispatchQueue.main.async { [weak self] in self?.seekFromInput(arguments) }
       return
     }
-    if arguments.count >= 3, arguments[0] == "seek", let value = Double(arguments[1]) {
-      if arguments[2].hasPrefix("absolute-percent"), let duration = info.videoDuration?.second {
-        sharedPlaybackControlChanged(.seek(duration * value / 100))
-      } else if arguments[2].hasPrefix("absolute") {
-        sharedPlaybackControlChanged(.seek(value))
-      } else if arguments[2].hasPrefix("relative"), let position = info.videoPosition?.second {
-        sharedPlaybackControlChanged(.seek(position + value))
-      } else { sharedPlaybackControlChanged() }
-    } else { sharedPlaybackControlChanged() }
+    var target: Double?
+    if arguments.count >= 2, arguments[0] == "seek", let value = Double(arguments[1]) {
+      let mode = arguments.count >= 3 ? arguments[2] : "relative"
+      if mode.hasPrefix("absolute-percent"), let duration = info.videoDuration?.second {
+        target = duration * value / 100
+      } else if mode.hasPrefix("absolute") {
+        target = value
+      } else if mode.hasPrefix("relative"), let position = info.videoPosition?.second {
+        target = position + value
+      }
+    }
+    if let target {
+      if submitSharedSeek(to: target) { return }
+      sharedPlaybackControlChanged(.seek(target))
+    } else {
+      sharedPlaybackControlChanged()
+    }
     if arguments.count >= 3, arguments[0] == "seek",
        MainActor.assumeIsolated({ sharedShow.requiresExactSharedShowSeek }),
        !arguments[2].contains("exact") {
@@ -1628,6 +1640,13 @@ class PlayerCore: NSObject {
       exactArguments[2] += "+exact"
       submitSeek(exactArguments)
     } else { submitSeek(arguments) }
+  }
+
+  private func submitSharedSeek(to position: Double) -> Bool {
+    guard let target = MainActor.assumeIsolated({ sharedShow.boundedLANSeekPosition(position) }) else { return false }
+    sharedPlaybackControlChanged(.seek(target))
+    submitSeek(["seek", String(target), "absolute+exact"])
+    return true
   }
 
   private func submitSeek(_ arguments: [String]) {

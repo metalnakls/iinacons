@@ -156,6 +156,24 @@ enum Utility {
                                 enginePaused: true)
     until("new generation resumed", timeout: 2) { player.resumes > resumesBeforeOldGeneration }
 
+    // A backward seek at the start may ask for a negative time. The engine
+    // settles at zero, and repeated Play presses must reuse the seek barrier.
+    player.pause()
+    session.localControlChanged(.seek(-5))
+    player.info.videoPosition?.second = 0
+    session.playbackRestartObserved()
+    let resumesBeforeBoundary = player.resumes
+    player.resume()
+    player.resume()
+    session.playbackObservation(position: 0, observedAt: ProcessInfo.processInfo.systemUptime,
+                                cachePaused: false, seeking: false,
+                                barrierGeneration: 3, enginePaused: true)
+    player.resume()
+    until("host resumed after a boundary seek and repeated Play", timeout: 2) {
+      player.resumes > resumesBeforeBoundary
+    }
+    precondition(session.isHosting, "resume ended the room")
+
     // A later explicit pause must cancel an already scheduled group resume.
     session.localControlChanged(.pause(false))
     let resumesBeforePause = player.resumes

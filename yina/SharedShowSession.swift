@@ -609,8 +609,16 @@ final class SharedShowSession {
 
   /// A local transport action takes control back. Remote actions call through
   /// the same PlayerCore API under the applyingRemote guard, preventing loops.
-  var shouldDeferLocalResume: Bool { (isHosting || lanFollowingRoomID != nil) && lanWaitingForReady }
+  var shouldDeferLocalResume: Bool {
+    requiresExactSharedShowSeek && (lanWaitingForReady || (!applyingRemote && lanScheduledResume != nil))
+  }
   var requiresExactSharedShowSeek: Bool { isHosting || lanFollowingRoomID != nil }
+
+  func boundedLANSeekPosition(_ position: Double) -> Double? {
+    guard requiresExactSharedShowSeek, position.isFinite,
+          let duration = player?.info.videoDuration?.second, duration.isFinite, duration > 0 else { return nil }
+    return min(max(0, duration - 0.5), max(0, position))
+  }
 
   private func beginLANBarrier() {
     lanBarrierGeneration &+= 1
@@ -761,13 +769,14 @@ final class SharedShowSession {
     lanScheduledResume?.cancel()
     let localDeadline = hostTime - ((SharedShowLAN.shared.estimatedHostTime() ?? ProcessInfo.processInfo.systemUptime) - ProcessInfo.processInfo.systemUptime)
     let item = DispatchWorkItem { [weak self] in
-      guard let self, self.lanBarrierGeneration == generation, !self.lanUserPaused,
-            !self.lanWaitingForReady, self.lanLocalReady, let player = self.player else { return }
+      guard let self, self.lanBarrierGeneration == generation else { return }
+      self.lanScheduledResume = nil
+      guard !self.lanUserPaused, !self.lanWaitingForReady, self.lanLocalReady,
+            let player = self.player else { return }
       self.lanRequiresObservedPause = false
       self.applyingRemote = true
       player.resume()
       self.applyingRemote = false
-      self.lanScheduledResume = nil
     }
     lanScheduledResume = item
     DispatchQueue.main.asyncAfter(deadline: .now() + max(0, localDeadline - ProcessInfo.processInfo.systemUptime), execute: item)
@@ -786,15 +795,17 @@ final class SharedShowSession {
     }
     switch intent {
     case .pause(let paused):
+      if !paused && !lanUserPaused && (lanWaitingForReady || lanScheduledResume != nil) { return }
       lanUserPaused = paused
       if lanFollowingRoomID != nil { lanPendingLocalPause = paused }
       if paused { lanScheduledResume?.cancel(); lanScheduledResume = nil; lanPlayAtHostTime = nil }
-      else if isHosting || lanFollowingRoomID != nil { beginLANBarrier() }
+      else if !lanWaitingForReady { beginLANBarrier() }
+      else if isHosting { completeLANBarrierIfReady() }
     case .seek(let target):
       lanSeekGeneration &+= 1
       if lanFollowingRoomID != nil { lanPendingLocalSeekGeneration = lanSeekGeneration }
       lanRestartPending = true
-      lanExpectedSeekPosition = target
+      lanExpectedSeekPosition = boundedLANSeekPosition(target) ?? target
       lanSeekRequestedAt = ProcessInfo.processInfo.systemUptime
       beginLANBarrier()
     case .rate(let rate): lanBaseRate = rate
@@ -855,7 +866,7 @@ final class SharedShowSession {
       return observed + (lanUserPaused || lanWaitingForReady || scheduled ? 0 : sampleTime - observedAt) * lanBaseRate
     }
     var advertisedPosition = lanExpectedSeekPosition ?? min(duration, max(0, projected ?? position))
-    if case .seek(let target) = intent { advertisedPosition = min(duration, max(0, target)) }
+    if case .seek(let target) = intent { advertisedPosition = boundedLANSeekPosition(target) ?? advertisedPosition }
     let advertisedRate: Double
     if case .rate(let requested) = intent { advertisedRate = requested }
     else { advertisedRate = lanBaseRate }
@@ -988,7 +999,7 @@ final class SharedShowSession {
           let duration = player.info.videoDuration?.second,
           position.isFinite, duration.isFinite, duration > 0 else { return }
     let target: Double
-    if case .seek(let requested) = intent { target = requested }
+    if case .seek(let requested) = intent { target = boundedLANSeekPosition(requested) ?? position }
     else { target = position }
     let rate: Double
     if case .rate(let requested) = intent { rate = requested }
