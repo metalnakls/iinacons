@@ -57,7 +57,7 @@ struct PiPTransitionState {
   /// Dismissing before attachment can be ignored by the native controller.
   mutating func deferExitUntilAttached(restoringWindow: Bool) -> Bool {
     guard phase == .entering else { return false }
-    pendingExit = restoringWindow
+    pendingExit = restoresWindow && restoringWindow
     return true
   }
 
@@ -71,7 +71,7 @@ struct PiPTransitionState {
   mutating func beginExit(_ session: UInt64, restoringWindow: Bool) -> Bool {
     guard accepts(session), phase == .entering || phase == .active else { return false }
     pendingExit = nil
-    restoresWindow = restoringWindow
+    restoresWindow = restoresWindow && restoringWindow
     phase = .exiting
     return true
   }
@@ -79,6 +79,7 @@ struct PiPTransitionState {
   mutating func preventWindowRestore(_ session: UInt64) {
     guard accepts(session) else { return }
     restoresWindow = false
+    if pendingExit != nil { pendingExit = false }
   }
 
   /// The system can close without a preceding will-close callback. Complete it

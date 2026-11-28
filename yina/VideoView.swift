@@ -289,7 +289,7 @@ class VideoView: NSView {
   }
 
   func updateDisplayLink() {
-    guard let screen = window?.screen, let displayId = screen.displayId else { return }
+    guard !isUninited, let player, let screen = window?.screen, let displayId = screen.displayId else { return }
     let supportsEDR = screen.maximumPotentialExtendedDynamicRangeColorComponentValue > 1
     guard currentDisplay != displayId || currentDisplaySupportsEDR != supportsEDR else { return }
     currentDisplay = displayId
@@ -344,7 +344,7 @@ class VideoView: NSView {
 
   // Refresh when the window changes displays or the display changes EDR capability.
   func updateDisplayLink() {
-    guard let window, let link, let screen = window.screen,
+    guard !isUninited, let player, let window, let link, let screen = window.screen,
           let displayId = screen.displayId else { return }
 
     let supportsEDR = screen.maximumPotentialExtendedDynamicRangeColorComponentValue > 1

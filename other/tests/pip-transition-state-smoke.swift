@@ -60,6 +60,13 @@ import Foundation
     precondition(state.deferExitUntilAttached(restoringWindow: false))
     precondition(state.completeExit(nonRestoring) == false)
     precondition(state.pendingExit == nil)
+    let sourceClosed = state.beginEntry()!
+    precondition(state.deferExitUntilAttached(restoringWindow: true))
+    state.preventWindowRestore(sourceClosed)
+    precondition(state.attached(sourceClosed))
+    precondition(state.takePendingExit(sourceClosed) == false)
+    precondition(state.beginExit(sourceClosed, restoringWindow: true))
+    precondition(state.completeExit(sourceClosed) == false)
     print("PASS: deferred entry, cancellation, session identity, attachment, close during entry, duplicate callbacks, reentry and restoration policy")
   }
 }

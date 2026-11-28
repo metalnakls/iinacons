@@ -1204,6 +1204,8 @@ class PlayerCore: NSObject {
     postNotification(.yinaPlayerShutdown)
     if isRetiring { MainActor.assumeIsolated { sharedShow.shutdown() } }
     else { DispatchQueue.main.async { [weak self] in self?.sharedShow.stop() } }
+    mainWindow.retireWindow()
+    miniPlayer.retireWindow()
     if isRetiring {
       idleRetirement?.cancel()
       idleRetirement = nil

@@ -98,13 +98,9 @@ class VideoPIPViewController: PIPViewController, NSWindowDelegate {
     guard currentScreen != screen else { return }
     currentScreen = screen
     NSScreen.log("PiP window moved to screen", screen)
-    guard let controller = self.delegate as? PlayerWindowController else {
-      // Internal error, should not occur.
-      Logger.log("VideoPIPViewController.windowDidChangeScreen delegate", level: .error)
-      return
-    }
+    guard let controller = delegate as? MainWindowController, !controller.isRetired else { return }
     controller.videoView.updateDisplayLink()
-    (delegate as? MainWindowController)?.pipHostGeometryChanged(from: self)
+    controller.pipHostGeometryChanged(from: self)
   }
 }
 

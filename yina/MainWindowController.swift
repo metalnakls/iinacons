@@ -356,7 +356,7 @@ class MainWindowController: PlayerWindowController {
   ]
 
   override func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {
-    guard let keyPath, let change else { return }
+    guard !isRetired, let keyPath, let change else { return }
     super.observeValue(forKeyPath: keyPath, of: object, change: change, context: context)
 
     switch keyPath {
@@ -544,7 +544,7 @@ class MainWindowController: PlayerWindowController {
   }
 
   private func isCurrentPiPController(_ controller: PIPViewController) -> Bool {
-    guard controller === pipController,
+    guard !isRetired, controller === pipController,
           let controller = controller as? VideoPIPViewController else { return false }
     return pipTransition.accepts(controller.sessionID)
   }
@@ -1714,11 +1714,31 @@ class MainWindowController: PlayerWindowController {
     }
   }
 
+  override func retireWindow() {
+    super.retireWindow()
+    NotificationCenter.default.removeObserver(self)
+    destroyTimer()
+    hideOSDTimer?.invalidate()
+    pipTransitionTrace?.finish()
+    pipController?.delegate = nil
+    if let pipVideo, let pipController, pipTransition.hasSession {
+      pipController.dismiss(pipVideo)
+    }
+    pipTransition = PiPTransitionState()
+    stopPiPSubtitleSession()
+    cancelPiPSubtitleRestoreRetry()
+  }
+
   func windowWillClose(_ notification: Notification) {
+    cancelPendingPiPEntry()
     shouldApplyInitialWindowSize = true
     // A source-window close must not reopen that window when native PiP
     // finishes dismissing, including a close already in progress.
-    if let session = pipTransition.sessionID { pipTransition.preventWindowRestore(session) }
+    if let session = pipTransition.sessionID {
+      pipTransition.preventWindowRestore(session)
+      pipController?.replacementWindow = nil
+      pipController?.replacementRect = .zero
+    }
     if pipStatus == .inPIP {
       exitPIP(restoringWindow: false)
     }
@@ -2137,6 +2157,7 @@ class MainWindowController: PlayerWindowController {
   }
 
   override func windowDidChangeScreen(_ notification: Notification) {
+    guard let player = livePlayer else { return }
     super.windowDidChangeScreen(notification)
 
     player.events.emit(.windowScreenChanged)
@@ -2848,6 +2869,7 @@ class MainWindowController: PlayerWindowController {
   }
 
   @objc private func showExtensionsDidChange() {
+    guard !isRetired else { return }
     updateTitle()
   }
 
@@ -3338,7 +3360,7 @@ extension MainWindowController: PIPViewControllerDelegate {
   }
 
   private func refreshPiPSubtitlePanel() {
-    guard pipStatus == .inPIP, player.info.state.loaded,
+    guard !isRetired, pipStatus == .inPIP, player.info.state.loaded,
           let host = pipSubtitleHostWindow else {
       pipSubtitlePanel?.detach()
       pipSubtitleDesired = PiPSubtitleSuppression()
@@ -3373,7 +3395,7 @@ extension MainWindowController: PIPViewControllerDelegate {
   }
 
   private func reconcilePiPSubtitlePresentation() {
-    guard !pipSubtitleRequestInFlight else { return }
+    guard !isRetired, !pipSubtitleRequestInFlight else { return }
     if pipSubtitleRestoreRetry != nil {
       if pipSubtitleDesired.any {
         cancelPiPSubtitleRestoreRetry()
@@ -3392,7 +3414,7 @@ extension MainWindowController: PIPViewControllerDelegate {
     let generation = pipSubtitleGeneration
     player.mpv.setSubtitlePresentationSuppressed(primary: requested.primary,
                                                   secondary: requested.secondary) { [weak self] success in
-      guard let self else { return }
+      guard let self, !self.isRetired else { return }
       self.pipSubtitleRequestInFlight = false
       self.pipSubtitleApplied = requested
       self.pipSubtitleAppliedKnown = success
@@ -3439,20 +3461,20 @@ extension MainWindowController: PIPViewControllerDelegate {
   }
 
   private func activeSpaceDidChange() {
-    guard loaded, case .fullscreen = fsState, let window, window.isVisible else { return }
+    guard let player = livePlayer, loaded, case .fullscreen = fsState, let window, window.isVisible else { return }
     let onActiveSpace = window.isOnActiveSpace
     guard onActiveSpace != wasFullscreenOnActiveSpace else { return }
     wasFullscreenOnActiveSpace = onActiveSpace
 
-    let info = player.info
-    guard info.state == .playing, !info.pausedForCache, !player.isPreparingMedia,
-          let track = info.currentTrack(.video), !track.isAlbumart else { return }
-
     if onActiveSpace {
       if pipOpenedBySpaceChange { exitPIP() }
-    } else if pipStatus == .notInPIP && !hasPendingPiPEntry {
-      enterPIP(forSpaceChange: true)
+      return
     }
+    let info = player.info
+    guard info.state == .playing, !info.pausedForCache, !player.isPreparingMedia,
+          let track = info.currentTrack(.video), !track.isAlbumart,
+          pipStatus == .notInPIP, !hasPendingPiPEntry else { return }
+    enterPIP(forSpaceChange: true)
   }
 
   func togglePIP() {
@@ -3632,7 +3654,7 @@ extension MainWindowController: PIPViewControllerDelegate {
     // to the window under everything else, including the overlay).
     pipOverlayView.isHidden = true
 
-    if restoringWindow {
+    if pipTransition.restoresWindow {
       // Set frame to animate back to
       let newVideoSize = videoView.frame.size.shrink(toSize: window.frame.size)
       pip.replacementRect = newVideoSize.centeredRect(in: .init(origin: .zero, size: window.frame.size))

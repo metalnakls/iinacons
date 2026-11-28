@@ -85,6 +85,7 @@ final class FakePlayer {
   func postNotification(_ notice: Notice) {}
 }
 final class VideoView {
+  var isUninited = false
   var player: FakePlayer! = FakePlayer()
   let hdrSubsystem = Logger.Subsystem(), subsystem = Logger.Subsystem()
   var window: FakeWindow? = FakeWindow()
@@ -180,7 +181,11 @@ final class VideoView {
     precondition(engine.writeCount == writesBeforeClosing, "A stopped player must reject a late refresh")
     view.player.info.state.loaded = true
     view.refreshEdrMode()
+    view.isUninited = true
+    view.updateDisplayLink()
+    view.isUninited = false
     view.player = nil
+    view.updateDisplayLink()
     engine.callbacks[6](hdr)
     precondition(engine.writeCount == writesBeforeClosing, "A released player must reject a late refresh")
     precondition(engine.syncCalls == 0, "Display/HDR refresh must never wait on the media engine")

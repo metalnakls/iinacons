@@ -33,6 +33,7 @@ final class FakeMPV {
 final class FakePlayer { let mpv = FakeMPV() }
 
 final class MainWindowController {
+  var isRetired = false
   let player = FakePlayer()
   var pipSubtitlePanel: FakePanel?
   var pipSubtitleDesired = PiPSubtitleSuppression()

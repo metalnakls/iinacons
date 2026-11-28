@@ -84,6 +84,13 @@ import Foundation
     replacementMPV.complete(true)
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
     precondition(replacementMPV.pending.isEmpty, "Canceled restore retry submitted after reentry")
+    let retired = MainWindowController()
+    retired.pipSubtitleDesired.primary = true
+    retired.reconcile()
+    retired.isRetired = true
+    retired.player.mpv.complete(false)
+    retired.reconcile()
+    precondition(retired.player.mpv.pending.isEmpty, "Late reply submitted work after retirement")
     print("PASS: no-subtitle, rapid close/reopen, ordered restoration, failure fallback, bounded restore retry and cancellation")
   }
 }

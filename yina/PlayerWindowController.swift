@@ -10,7 +10,9 @@ import Cocoa
 
 class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
-  unowned var player: PlayerCore
+  unowned let player: PlayerCore
+  private(set) weak var livePlayer: PlayerCore?
+  var isRetired: Bool { livePlayer == nil }
   
   var videoView: VideoView {
     fatalError("Subclass must implement")
@@ -29,7 +31,8 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
   init(playerCore: PlayerCore) {
     self.player = playerCore
-    subsystem = Logger.makeSubsystem("window\(player.playerNumber)", ["macwindow"])
+    self.livePlayer = playerCore
+    subsystem = Logger.makeSubsystem("window\(playerCore.playerNumber)", ["macwindow"])
     super.init(window: nil)
   }
 
@@ -87,7 +90,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
   ]
   
   override func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey : Any]?, context: UnsafeMutableRawPointer?) {
-    guard let keyPath, let change else { return }
+    guard !isRetired, let keyPath, let change else { return }
     
     switch keyPath {
     case PK.enableToneMapping.rawValue,
@@ -255,36 +258,52 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
       self.updateTitle()
     }
 
-    NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) { [unowned self] _ in
+    addObserver(to: NSWorkspace.shared.notificationCenter, forName: NSWorkspace.willSleepNotification) { [weak player] _ in
       if Preference.bool(for: .pauseWhenGoesToSleep) {
-        self.player.pause()
+        player?.pause()
       }
     }
 
-    addObserver(to: .default, forName: NSScreen.colorSpaceDidChangeNotification, object: nil) { [unowned self] noti in
-      player.refreshEdrMode()
+    addObserver(to: .default, forName: NSScreen.colorSpaceDidChangeNotification) { [weak player] _ in
+      player?.refreshEdrMode()
     }
   }
 
+  func retireWindow() {
+    livePlayer = nil
+    if loaded { window?.delegate = nil }
+    removeWindowObservers()
+  }
+
   deinit {
-    for observer in notificationObservers {
-      NotificationCenter.default.removeObserver(observer)
+    removeWindowObservers()
+  }
+
+  private func removeWindowObservers() {
+    for (center, token) in notificationObservers {
+      center.removeObserver(token)
     }
+    notificationObservers.removeAll()
+    guard loaded else { return }
     ObjcUtils.silenced {
       for key in self.observedPrefKeys {
         AppEnvironment.defaults.removeObserver(self, forKeyPath: key.rawValue)
       }
     }
+    observedPrefKeys.removeAll()
   }
 
   /// Tokens for block-based notification observers registered through `addObserver(to:forName:object:using:)`.
   /// NotificationCenter keeps the block alive until the token is removed, so the tokens have to be
   /// retained here and torn down in `deinit`. Without this the registrations outlive the controller.
-  private var notificationObservers: [NSObjectProtocol] = []
+  private var notificationObservers: [(NotificationCenter, NSObjectProtocol)] = []
 
   internal func addObserver(to notificationCenter: NotificationCenter, forName name: Notification.Name, object: Any? = nil, using block: @escaping (Notification) -> Void) {
-    let token = notificationCenter.addObserver(forName: name, object: object, queue: .main, using: block)
-    notificationObservers.append(token)
+    let token = notificationCenter.addObserver(forName: name, object: object, queue: .main) { [weak self] notification in
+      guard let self, !self.isRetired else { return }
+      block(notification)
+    }
+    notificationObservers.append((notificationCenter, token))
   }
 
   internal func setMaterial(_ theme: Preference.Theme?) {
@@ -661,6 +680,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
   }
 
   func windowDidChangeScreen(_ notification: Notification) {
+    guard !isRetired else { return }
     videoView.updateDisplayLink()
   }
 
