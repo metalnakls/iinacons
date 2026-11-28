@@ -250,8 +250,7 @@ fileprivate class SubDelayView: SidebarSliderView {
   }
 
   override func update() {
-    let delayOption = isPrimary ? MPVOption.Subtitles.subDelay : MPVOption.Subtitles.secondarySubDelay
-    let subDelay = player.mpv.getDouble(delayOption)
+    let subDelay = isPrimary ? player.info.subDelay : player.info.secondarySubDelay
     slider.doubleValue = subDelay
     input.doubleValue = subDelay
     resetButton.isHidden = slider.doubleValue == 0
@@ -573,7 +572,7 @@ fileprivate class SubStyleView: NSView {
   }
 
   private func updateScale() {
-    let currSubScale = player.mpv.getDouble(MPVOption.Subtitles.subScale).clamped(to: 0.1...10)
+    let currSubScale = player.info.subScale.clamped(to: 0.1...10)
     scaleSlider.doubleValue = SubtitleScale.sliderValue(for: currSubScale)
   }
 

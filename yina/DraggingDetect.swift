@@ -191,14 +191,15 @@ extension PlayerCore {
       guard let paths = pb.propertyList(forType: .nsFilenames) as? [String] else { return false }
       // check 3d lut files
       if paths.count == 1 && Utility.lut3dExt.contains(paths[0].lowercasedPathExtension) {
-        let result = addVideoFilter(MPVFilter(lavfiName: "lut3d", label: "iina_quickl3d", paramDict: [
-          "file": paths[0],
-          "interp": "nearest"
-          ]))
-        if result {
-          sendOSD(.addFilter("3D LUT"))
+        guard info.state.loaded else { return false }
+        let filter = MPVFilter(lavfiName: "lut3d", label: "iina_quickl3d", paramDict: [
+          "file": paths[0], "interp": "nearest"
+        ])
+        addFilter(filter.stringFormat, to: MPVProperty.vf) { [weak self] success in
+          if success { self?.sendOSD(.addFilter("3D LUT")) }
+          else { Utility.showAlert("filter.incorrect") }
         }
-        return result
+        return true
       }
 
       let urls = paths.map { URL(fileURLWithPath: $0) }

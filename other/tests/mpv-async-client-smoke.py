@@ -79,7 +79,9 @@ wait { done }
 precondition(value == 1.25, "Final restore was overwritten by a stale animation frame")
 for i in 0..<200 { client.setLatest("speed", .double(1 + Double(i) / 100)) }
 for i in 0..<200 { client.commandLatest("equalizer-like", arguments: ["set", "volume", "\(50 + i / 10)"]) }
-client.flushLatest()
+done = false
+client.flushLatest { error in precondition(error >= 0); done = true }
+wait { done }
 done = false
 client.get(["speed", "volume"]) { values in
   precondition(values["speed"] as? Double == 2.99, "Final coalesced property missed checkpoint")
@@ -105,10 +107,33 @@ client.get(defaults, strings: true) { values in
   done = true
 }
 wait { done }
+done = false
+client.performOrdered([.set("speed", .double(1.4)), .command(["set", "speed", "1.6"]), .set("speed", .double(1.8))]) { error in
+  precondition(Thread.isMainThread && error >= 0)
+  client.get(["speed"]) { values in
+    precondition(values["speed"] as? Double == 1.8)
+    done = true
+  }
+}
+wait { done }
+done = false
+client.performOrdered([.set("speed", .double(1.4)), .command(["not-a-real-command"]), .set("speed", .double(2.8))]) { error in
+  precondition(error < 0)
+  client.get(["speed"]) { values in
+    precondition(values["speed"] as? Double == 1.4, "Actions after failure must not run")
+    done = true
+  }
+}
+wait { done }
+var cancelledOrder = false
+client.performOrdered([.set("speed", .double(2.8))]) { error in
+  precondition(error < 0)
+  cancelledOrder = true
+}
 var completions = 0
 for _ in 0..<20 { client.get(["speed"]) { _ in completions += 1 } }
 client.invalidate()
-wait { completions == 20 }
+wait { completions == 20 && cancelledOrder }
 done = false
 client.set("pause", .flag(true)) { error in precondition(error < 0); done = true }
 wait { done }

@@ -111,9 +111,14 @@ fileprivate class AudioDeviceView: NSView, NSMenuDelegate {
   }
 
   private func updateDevices() {
-    let current = player.mpv.getString(MPVProperty.audioDevice) ?? "auto"
+    renderDevices()
+    player.refreshAudioDeviceSnapshot { [weak self] in self?.renderDevices() }
+  }
+
+  private func renderDevices() {
+    let current = player.cachedAudioDevice
     popup.removeAllItems()
-    for device in player.getAudioDevices() {
+    for device in player.cachedAudioDevices {
       let item = NSMenuItem(title: device.desc.isEmpty ? device.name : device.desc, action: nil, keyEquivalent: "")
       item.representedObject = device.name
       popup.menu?.addItem(item)
@@ -124,7 +129,7 @@ fileprivate class AudioDeviceView: NSView, NSMenuDelegate {
 
   @objc private func selectDevice(_ sender: NSPopUpButton) {
     guard let name = sender.selectedItem?.representedObject as? String else { return }
-    player.setAudioDevice(name)
+    player.setAudioDevice(name) { [weak self] in self?.renderDevices() }
   }
 
   required init?(coder: NSCoder) {
@@ -162,7 +167,7 @@ fileprivate class AudioDelayView: SidebarSliderView {
   }
 
   override func update() {
-    let audioDelay = player.mpv.getDouble(MPVOption.Audio.audioDelay)
+    let audioDelay = player.info.audioDelay
     slider.doubleValue = audioDelay
     input.doubleValue = audioDelay
     resetButton.isHidden = slider.doubleValue == 0

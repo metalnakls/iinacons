@@ -199,8 +199,9 @@ class NewFilterSheetViewController: NSViewController, NSTableViewDelegate, NSTab
       return
     }
     filterWindow.window!.endSheet(filterWindow.newFilterSheet, returnCode: .OK)
-    if filterWindow.addFilter(filter) {
-      PlayerCore.lastActive.sendOSD(.addFilter(preset.localizedName))
+    let player = PlayerCore.lastActive
+    filterWindow.addFilter(filter) { success in
+      if success { player.sendOSD(.addFilter(preset.localizedName)) }
     }
   }
 

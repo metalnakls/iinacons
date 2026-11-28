@@ -187,6 +187,10 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
     return drawable
   }
 
+  func performRenderOperation(_ operation: @escaping () -> Void) {
+    renderQueue.async(execute: operation)
+  }
+
   func update(force: Bool = false) {
     enqueueRender(force: force, snapshotRequest: nil)
   }
@@ -302,10 +306,12 @@ class ViewLayer: CAMetalLayer, @unchecked Sendable {
     }
   }
 
-  func uninitRendering() {
-    renderQueue.sync {
+  func uninitRendering(completion: @escaping () -> Void = {}) {
+    // The NSView may be deinitializing: retain its engine, not its weak view link.
+    let engine = videoView.player.mpv!
+    renderQueue.async { [self, engine] in
       failPendingSnapshot()
-      videoView.player.mpv.mpvUninitRendering()
+      engine.mpvUninitRendering(completion: completion)
     }
   }
 

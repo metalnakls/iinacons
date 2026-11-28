@@ -131,17 +131,17 @@ class VideoView: NSView {
   /// This method will stop drawing and free the mpv render context. This is done before sending a quit command to mpv.
   /// - Important: Once mpv has been instructed to quit accessing the mpv core can result in a crash, therefore locks must be
   ///     used to coordinate uninitializing the view so that other threads do not attempt to use the mpv core while it is shutting down.
-  func uninit() {
+  func uninit(completion: @escaping () -> Void = {}) {
 #if IINA_ENABLE_METAL_RENDERER
     let shouldUninit = $isUninited.withWriteLock() { isUninited -> Bool in
       guard !isUninited else { return false }
       isUninited = true
       return true
     }
-    guard shouldUninit else { return }
+    guard shouldUninit else { completion(); return }
     link?.invalidate()
     link = nil
-    videoLayer.uninitRendering()
+    videoLayer.uninitRendering(completion: completion)
 #else
     player.mpv.lockAndSetOpenGLContext()
     defer { player.mpv.unlockOpenGLContext() }
@@ -150,7 +150,7 @@ class VideoView: NSView {
       isUninited = true
 
       stopDisplayLink()
-      player.mpv.mpvUninitRendering()
+      player.mpv.mpvUninitRendering(completion: completion)
     }
 #endif
   }

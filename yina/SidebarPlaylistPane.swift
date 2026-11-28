@@ -200,7 +200,6 @@ class SidebarPlaylistPane: NSView, SidebarPane {
   private func updateTable() {
     updateSharedShowButton()
     guard player.info.state.active else { return }
-    player.getPlaylist()
     tableView.reloadData()
   }
 

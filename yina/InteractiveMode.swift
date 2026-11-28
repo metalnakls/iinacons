@@ -193,10 +193,13 @@ class InteractiveModeController: NSObject {
       }
       // else, set the filter
       let filter = MPVFilter.crop(w: self.cropw, h: self.croph, x: self.cropx, y: self.cropy)
-      player.setCrop(fromFilter: filter)
-      // custom crop has no corresponding menu entry
-      player.info.unsureCrop = ""
-      player.sendOSD(.crop(self.readableCropString))
+      let cropDescription = self.readableCropString
+      player.setCrop(fromFilter: filter) { success in
+        guard success else { Utility.showAlert("filter.incorrect"); return }
+        // Custom crop has no corresponding menu entry.
+        player.info.unsureCrop = ""
+        player.sendOSD(.crop(cropDescription))
+      }
     }
   }
 
@@ -209,14 +212,9 @@ class InteractiveModeController: NSObject {
         "w": String(self.cropw),
         "h": String(self.croph)
       ])
-      if let existingFilter = player.info.delogoFilter {
-        let _ = player.removeVideoFilter(existingFilter)
+      player.addFilter(filter.stringFormat, to: MPVProperty.vf) { success in
+        if !success { Utility.showAlert("filter.incorrect") }
       }
-      if !player.addVideoFilter(filter) {
-        Utility.showAlert("filter.incorrect")
-        return
-      }
-      player.info.delogoFilter = filter
     }
   }
 

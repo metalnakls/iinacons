@@ -109,7 +109,8 @@ class FilterWindowController: NSWindowController, NSWindowDelegate {
     newFilterSheet.initialFirstResponder = presetView.tableView
 
     savedFilters = (Preference.array(for: filterType == MPVProperty.af ? .savedAudioFilters : .savedVideoFilters) ?? []).compactMap(SavedFilter.init(dict:))
-    filters = PlayerCore.lastActive.mpv.getFilters(filterType)
+    filters = PlayerCore.lastActive.filters(for: filterType)
+    PlayerCore.lastActive.refreshFilterSnapshot { [weak self] in self?.reloadTable() }
     updateSavedFilterStates()
     currentFiltersTableView.reloadData()
     savedFiltersTableView.reloadData()
@@ -155,7 +156,7 @@ class FilterWindowController: NSWindowController, NSWindowDelegate {
     // method. Thus this method may be called after YINA has commanded mpv to shutdown. Once mpv has
     // been told to shutdown mpv APIs must not be called as it can trigger a crash in mpv.
     guard pc.info.state.active else { return }
-    filters = pc.mpv.getFilters(filterType)
+    filters = pc.filters(for: filterType)
     updateSavedFilterStates()
     currentFiltersTableView.reloadData()
     savedFiltersTableView.reloadData()
@@ -174,29 +175,16 @@ class FilterWindowController: NSWindowController, NSWindowDelegate {
     }
   }
 
-  func setFilters() {
-    PlayerCore.lastActive.mpv.setFilters(filterType, filters: filters)
-  }
-
   deinit {
     NotificationCenter.default.removeObserver(self)
   }
 
-  func addFilter(_ filter: MPVFilter) -> Bool {
-    if filterType == MPVProperty.vf {
-      guard PlayerCore.lastActive.addVideoFilter(filter) else {
-        Utility.showAlert("filter.incorrect", sheetWindow: window)
-        return false
-      }
-    } else {
-      guard PlayerCore.lastActive.addAudioFilter(filter) else {
-        Utility.showAlert("filter.incorrect", sheetWindow: window)
-        return false
-      }
+  func addFilter(_ filter: MPVFilter, completion: @escaping (Bool) -> Void) {
+    PlayerCore.lastActive.addFilter(filter.stringFormat, to: filterType) { [weak self] success in
+      if !success, let self { Utility.showAlert("filter.incorrect", sheetWindow: self.window) }
+      self?.reloadTable()
+      completion(success)
     }
-    filters.append(filter)
-    reloadTable()
-    return true
   }
 
   func saveFilter(_ filter: MPVFilter) {
@@ -237,20 +225,13 @@ class FilterWindowController: NSWindowController, NSWindowDelegate {
   @IBAction func removeFilterAction(_ sender: Any) {
     let pc = PlayerCore.lastActive
     let selectedRow = currentFiltersTableView.selectedRow
-    if selectedRow >= 0 {
-      let success: Bool
-      if filterType == MPVProperty.vf {
-        success = pc.removeVideoFilter(filters[selectedRow], selectedRow)
-      } else {
-        success = pc.removeAudioFilter(filters[selectedRow], selectedRow)
-      }
+    guard filters.indices.contains(selectedRow) else { return }
+    pc.removeFilter(filters[selectedRow], from: filterType, at: selectedRow) { [weak self] success in
+      guard let self else { return }
+      self.reloadTable()
       if success {
-        reloadTable()
         pc.sendOSD(.removeFilter)
-        // FIXME: For some reason, after removeFilterAction is called, tableViewSelectionDidChange(_:)
-        // for currentFiltersTableView is not called. This is a workaround to ensure
-        // tableViewSelectionDidChange(_:) is called.
-        currentFiltersTableView.deselectAll(self)
+        self.currentFiltersTableView.deselectAll(self)
       }
     }
   }
@@ -267,49 +248,20 @@ class FilterWindowController: NSWindowController, NSWindowDelegate {
     let savedFilter = savedFilters[row]
     let pc = PlayerCore.lastActive
 
-    // choose appropriate add/remove functions for .af/.vf
-    var addFilterFunction: (String) -> Bool
-    var removeFilterFunction: (String, Int) -> Bool
-    var removeFilterUsingStringFunction: (String) -> Bool
-    if filterType == MPVProperty.vf {
-      addFilterFunction = pc.addVideoFilter
-      removeFilterFunction = pc.removeVideoFilter
-      removeFilterUsingStringFunction = pc.removeVideoFilter
+    let enabling = sender.state == .on
+    let complete: (Bool) -> Void = { [weak self] success in
+      if success { pc.sendOSD(enabling ? .addFilter(savedFilter.name) : .removeFilter) }
+      self?.reloadTable()
+    }
+    if enabling {
+      pc.addFilter(savedFilter.filterString, to: filterType, completion: complete)
+    } else if let filter = MPVFilter(rawString: savedFilter.filterString),
+              let index = filters.firstIndex(of: filter) {
+      pc.removeFilter(filters[index], from: filterType, at: index, completion: complete)
     } else {
-      addFilterFunction = pc.addAudioFilter
-      removeFilterFunction = pc.removeAudioFilter
-      removeFilterUsingStringFunction = pc.removeAudioFilter
+      Logger.log("Failed to locate filter: \(savedFilter.filterString) in \(filtersAsString())", level: .warning)
+      pc.removeFilter(savedFilter.filterString, from: filterType, completion: complete)
     }
-
-    if sender.state == .on {  // user activated filter
-      if addFilterFunction(savedFilter.filterString) {
-        pc.sendOSD(.addFilter(savedFilter.name))
-      }
-    } else {  // user deactivated filter
-      if let asObject = MPVFilter(rawString: savedFilter.filterString),
-         let index = filters.firstIndex(of: asObject) {
-        // Remove the filter based on the index within the list of configured filters. This is the
-        // preferred way to remove a filter as using the string representation is unreliable due to
-        // filters that take multiple parameters having multiple valid string representations.
-        if removeFilterFunction(savedFilter.filterString, index) {
-          pc.sendOSD(.removeFilter)
-        }
-      } else {
-        // If this occurs the MPVFilter method parseRawParamString may have not been able to parse
-        // this kind of filter. Log the issue and attempt to remove the filter using the string
-        // representation. For filters that have multiple valid string representations mpv may or
-        // may not find and remove the filter.
-        Logger.log("""
-          Failed to locate filter: \(savedFilter.filterString)\nIn the list of filters:
-          \n\(filtersAsString())
-          """, level: .warning)
-        if removeFilterUsingStringFunction(savedFilter.filterString) {
-          pc.sendOSD(.removeFilter)
-        }
-      }
-    }
-
-    reloadTable()
   }
 
   @IBAction func deleteSavedFilterAction(_ sender: NSButton) {
@@ -386,9 +338,12 @@ extension FilterWindowController: NSTableViewDelegate, NSTableViewDataSource {
     guard let value = object as? String, tableColumn?.identifier == .value else { return }
 
     if tableView == currentFiltersTableView {
-      if let newFilter = MPVFilter(rawString: value) {
-        filters[row] = newFilter
-        setFilters()
+      if let newFilter = MPVFilter(rawString: value), filters.indices.contains(row) {
+        PlayerCore.lastActive.replaceFilter(filters[row], with: newFilter, in: filterType, at: row) { [weak self] success in
+          guard let self else { return }
+          self.reloadTable()
+          if !success { Utility.showAlert("filter.incorrect", sheetWindow: self.window) }
+        }
       } else {
         Utility.showAlert("filter.incorrect", sheetWindow: window)
       }

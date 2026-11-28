@@ -124,33 +124,9 @@ class AutoFileMatcher {
   }
 
   private func addFilesToPlaylist() throws {
-    var addedCurrentVideo = false
-    var needQuit = false
-
-    log("Adding files to playlist")
-    // add videos
-    for video in filesGroupedByMediaType[.video]! {
-      // add to playlist
-      if video.url.path == player.info.currentURL?.path {
-        addedCurrentVideo = true
-      } else if addedCurrentVideo {
-        try checkTicket()
-        player.appendToPlaylist(video.path, silent: true)
-      } else {
-        let count = player.mpv.getInt(MPVProperty.playlistCount)
-        let current = player.mpv.getInt(MPVProperty.playlistPos)
-        try checkTicket()
-        player.appendToPlaylist(video.path, silent: true)
-        player.mpv.command(.playlistMove, args: ["\(count)", "\(current)"], checkError: false,
-                           level: .verbose) { err in
-          if err == MPV_ERROR_COMMAND.rawValue { needQuit = true }
-          if err != 0 {
-            self.log("Error \(err) when adding files to playlist", level: .error)
-          }
-        }
-      }
-      if needQuit { break }
-    }
+    try checkTicket()
+    guard let currentPath = player.info.currentURL?.path else { return }
+    player.addFolderFilesToPlaylist(mediaFiles.map(\.path), currentPath: currentPath, ticket: ticket)
   }
 
   private func matchVideoAndSubSeries() throws -> [String: String] {
@@ -356,7 +332,6 @@ class AutoFileMatcher {
       // add files to playlist
       if shouldAutoLoad {
         try addFilesToPlaylist()
-        player.postNotification(.yinaPlaylistChanged)
       }
 
       // group video and sub files

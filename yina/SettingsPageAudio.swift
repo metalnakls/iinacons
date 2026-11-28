@@ -174,9 +174,22 @@ fileprivate class AudioOutputDeviceView: SettingsContainer {
   func makeView() -> NSView {
     audioDevicePopUp.translatesAutoresizingMaskIntoConstraints = false
     audioDevicePopUp.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    audioDevicePopUp.removeAllItems()
+    let player = PlayerCore.active
+    renderDevices(player.cachedAudioDevices)
+    player.refreshAudioDeviceSnapshot { [weak self, weak player] in
+      guard let player else { return }
+      self?.renderDevices(player.cachedAudioDevices)
+    }
 
-    let audioDevices = PlayerCore.active.getAudioDevices()
+    audioDevicePopUp.target = self
+    audioDevicePopUp.action = #selector(audioDeviceAction)
+    view.addSubview(audioDevicePopUp)
+    audioDevicePopUp.padding(.top(topConstraintOffset), .bottom(8), .leading(SettingsSubList.indent), .trailing(8))
+    return view
+  }
+
+  private func renderDevices(_ audioDevices: [MPVAudioDevice]) {
+    audioDevicePopUp.removeAllItems()
     let audioDevice = Preference.string(for: .audioDevice)!
 
     var selected = false
@@ -224,13 +237,6 @@ fileprivate class AudioOutputDeviceView: SettingsContainer {
       audioDevicePopUp.select(audioDevicePopUp.lastItem!)
     }
 
-    audioDevicePopUp.target = self
-    audioDevicePopUp.action = #selector(audioDeviceAction)
-
-    view.addSubview(audioDevicePopUp)
-    audioDevicePopUp.padding(.top(topConstraintOffset), .bottom(8), .leading(SettingsSubList.indent), .trailing(8))
-
-    return view
   }
 
   @objc func audioDeviceAction(_ sender: Any) {

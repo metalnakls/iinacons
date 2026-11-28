@@ -247,9 +247,7 @@ class PlayerCore: NSObject {
     pc.label = "\(playerCoreCounter)"
     playerCores.append(pc)
     pc.startMPV()
-    pc.recordVideoSelection("mpv initialized")
     pc.loadPlugins()
-    pc.recordVideoSelection("plugins loaded")
     os_log("player=%{public}d stage=core ready elapsed_ms=%{public}.1f",
            log: mediaOpeningLog, type: .default,
            pc.playerNumber, (CACurrentMediaTime() - startedAt) * 1000)
@@ -467,7 +465,7 @@ class PlayerCore: NSObject {
       DispatchQueue.main.async {
         guard let self, self.info.state.active,
               self.subtitleTimingSession.prepareRestore(delay, request: request) else { return }
-        if forPrimary { self.info.subDelay = delay }
+        if forPrimary { self.info.subDelay = delay } else { self.info.secondarySubDelay = delay }
         self.postNotification(.yinaSubDelayChanged)
         self.mpv.asyncClient.set(option, .double(delay)) { [weak self] error in
           guard error >= 0 else { return }
@@ -511,12 +509,37 @@ class PlayerCore: NSObject {
     isInMiniPlayer ? miniPlayer.isPlaylistVisible : mainWindow.sidebars.isShowing(.playlist)
   }
 
+  private var abLoopAValue: Double = 0
+  private var abLoopBValue: Double = 0
+  private var abLoopCount: String?
+
+  private static func optionString(_ value: Any?) -> String? {
+    if let string = value as? String { return string }
+    if let int = value as? Int64 { return String(int) }
+    return nil
+  }
+
+  private static func optionDouble(_ value: Any?) -> Double {
+    if let double = value as? Double { return double }
+    if let int = value as? Int64 { return Double(int) }
+    return (value as? String).flatMap(Double.init) ?? 0
+  }
+
+  func abLoopPropertyChanged(_ name: String, value: String?) {
+    switch name {
+    case MPVOption.PlaybackControl.abLoopA: abLoopAValue = Self.optionDouble(value)
+    case MPVOption.PlaybackControl.abLoopB: abLoopBValue = Self.optionDouble(value)
+    default: abLoopCount = value
+    }
+    syncAbLoop()
+  }
+
   /// The A loop point established by the [mpv](https://mpv.io/manual/stable/) A-B loop command.
   var abLoopA: Double {
     /// Returns the value of the A loop point, a timestamp in seconds if set, otherwise returns zero.
     /// - Note: The value of the A loop point is not required by mpv to be before the B loop point.
     /// - Returns:value of the mpv option `ab-loop-a`
-    get { mpv.getDouble(MPVOption.PlaybackControl.abLoopA) }
+    get { abLoopAValue }
     /// Sets the value of the A loop point as an absolute timestamp in seconds.
     ///
     /// The loop points of the mpv A-B loop command can be adjusted at runtime. This method updates the A loop point. Setting a
@@ -527,7 +550,8 @@ class PlayerCore: NSObject {
     /// - Note: The value of the A loop point is not required by mpv to be before the B loop point.
     set {
       guard info.abLoopStatus == .aSet || info.abLoopStatus == .bSet else { return }
-      mpv.setDouble(MPVOption.PlaybackControl.abLoopA, max(PlayerCore.minLoopPointTime, newValue))
+      mpv.setAsync(MPVOption.PlaybackControl.abLoopA,
+                   .double(max(Self.minLoopPointTime, newValue)), coalescing: true)
     }
   }
 
@@ -536,7 +560,7 @@ class PlayerCore: NSObject {
     /// Returns the value of the B loop point, a timestamp in seconds if set, otherwise returns zero.
     /// - Note: The value of the B loop point is not required by mpv to be after the A loop point.
     /// - Returns:value of the mpv option `ab-loop-b`
-    get { mpv.getDouble(MPVOption.PlaybackControl.abLoopB) }
+    get { abLoopBValue }
     /// Sets the value of the B loop point as an absolute timestamp in seconds.
     ///
     /// The loop points of the mpv A-B loop command can be adjusted at runtime. This method updates the B loop point. Setting a
@@ -547,12 +571,13 @@ class PlayerCore: NSObject {
     /// - Note: The value of the B loop point is not required by mpv to be after the A loop point.
     set {
       guard info.abLoopStatus == .bSet else { return }
-      mpv.setDouble(MPVOption.PlaybackControl.abLoopB, max(PlayerCore.minLoopPointTime, newValue))
+      mpv.setAsync(MPVOption.PlaybackControl.abLoopB,
+                   .double(max(Self.minLoopPointTime, newValue)), coalescing: true)
     }
   }
 
   var isABLoopActive: Bool {
-    abLoopA != 0 && abLoopB != 0 && mpv.getString(MPVOption.PlaybackControl.abLoopCount) != "0"
+    abLoopA != 0 && abLoopB != 0 && abLoopCount != "0"
   }
 
   /// Whether to only use the URL's filename when calculating the mpv
@@ -564,13 +589,8 @@ class PlayerCore: NSObject {
   /// option that you would set and not change as changing it means existing watch later files will no longer be found. For this reason
   /// YINA does not support dynamic changes to this option. The value of this option is obtained and cached. Setting this option
   /// requires YINA to be restarted.
-  lazy var ignorePathInWatchLaterConfig: Bool = {
-    let ignorePath = mpv.getFlag(MPVOption.WatchLater.ignorePathInWatchLaterConfig)
-    if ignorePath {
-      log("Will use filename instead of path when calculating watch later MD5 sum")
-    }
-    return ignorePath
-  }()
+  @Atomic private var ignorePathInWatchLaterConfig: Bool?
+  private var cachedGeometry: GeometryDef?
 
   /// Whether to auto load files when opening the URL given in `pendingUrl`.
   private var pendingAutoLoad = false
@@ -589,19 +609,9 @@ class PlayerCore: NSObject {
   /// Only stage names and durations are recorded, never media paths or URLs.
   func recordMediaOpeningStage(_ stage: String) {
     guard let startedAt = mediaOpeningStartedAt else { return }
-    recordVideoSelection(stage)
     os_log("player=%{public}d stage=%{public}@ elapsed_ms=%{public}.1f",
            log: Self.mediaOpeningLog, type: .default,
            playerNumber, stage, (CACurrentMediaTime() - startedAt) * 1000)
-  }
-
-  private func recordVideoSelection(_ stage: String) {
-    os_log("player=%{public}d selection_stage=%{public}@ vid=%{public}@ option_vid=%{public}@ track_auto=%{public}@ tracks=%{public}d",
-           log: Self.mediaOpeningLog, type: .default, playerNumber, stage,
-           mpv.getString(MPVOption.TrackSelection.vid) ?? "unavailable",
-           mpv.getString("options/vid") ?? "unavailable",
-           mpv.getString("track-auto-selection") ?? "unavailable",
-           mpv.getInt("track-list/count"))
   }
 
   let playerNumber: Int
@@ -959,7 +969,7 @@ class PlayerCore: NSObject {
     mediaOpeningStartedAt = CACurrentMediaTime()
     log("Opening \(path) in main window")
     info.currentURL = url
-    info.mpvMd5 = Utility.mpvWatchLaterMd5(url, ignorePathInWatchLaterConfig)
+    info.mpvMd5 = nil
     info.isNetworkResource = isNetwork
     info.isRemoteFile = url.isFileURL && usesDiskCache
     info.audioTracks = []
@@ -983,41 +993,48 @@ class PlayerCore: NSObject {
       }
     }
 
-    // If this mpv core is being reused icc-profile-auto may have been left set to true. This option
-    // MUST be reset to false to avoid a crash that occurs if the mpv OSD is being used. Another way
-    // to fix this would be to add this option to the mpv reset-on-next-file option. However the
-    // user might override YINA and set that option themselves and not include icc-profile-auto.
-    // Better to directly reset icc-profile-auto. See issue #5727 for details.
-    mpv.setFlag(MPVOption.GPURendererOptions.iccProfileAuto, false)
-
-    mpv.setFlag(MPVOption.Cache.cacheOnDisk, usesDiskCache, level: .verbose)
-
-    if Preference.bool(for: .autoRepeat) {
-      let loopMode = Preference.DefaultRepeatMode(rawValue: Preference.integer(for: .defaultRepeatMode))
-      setLoopMode(loopMode == .file ? .file : .playlist)
-    }
-
     mainWindow.pendingShow = true
     miniPlayer.pendingShow = true
     info.justOpenedFile = true
     keepCurrentFileWindowed = false
 
-    // Finish creating the initial player window before starting mpv. Later opens use the
-    // already-loaded window and start immediately.
-    recordMediaOpeningStage("options ready")
+    let generation = transport.generation
     let _ = mainWindow.window
-    // Enabling force-window can initialize libmpv's VO immediately, even before loadfile.
-    // The programmatic window must finish initVideo() and create its render context first.
-    mpv.setString(MPVOption.Window.forceWindow, "immediate", level: .verbose)
-    recordMediaOpeningStage("window ready")
     initialWindow.close()
-    startPendingWindowLoad()
+    mpv.whenRenderingReady { [weak self] ready in
+      guard let self, self.transport.generation == generation else { return }
+      guard ready, let ignorePath = self.ignorePathInWatchLaterConfig else {
+        self.stop()
+        return
+      }
+      self.info.mpvMd5 = Utility.mpvWatchLaterMd5(url, ignorePath)
+      self.prepareWindowLoad(generation: generation, usesDiskCache: usesDiskCache)
+    }
   }
 
-  private func startPendingWindowLoad() {
-    recordMediaOpeningStage("load requested")
-    transport.submitOpen()
-    runTransport()
+  private func prepareWindowLoad(generation: UInt64, usesDiskCache: Bool) {
+    // Reset the previous file's ICC state before libmpv configures the new VO.
+    // A leftover automatic ICC profile can crash mpv's OSD (IINA #5727).
+    var options: [MPVAsyncClient.Action] = [
+      .set(MPVOption.GPURendererOptions.iccProfileAuto, .flag(false)),
+      .set(MPVOption.Cache.cacheOnDisk, .flag(usesDiskCache)),
+      .set(MPVOption.Window.forceWindow, .string("immediate"))
+    ]
+    if Preference.bool(for: .autoRepeat) {
+      let loopMode = Preference.DefaultRepeatMode(rawValue: Preference.integer(for: .defaultRepeatMode))
+      options.append(contentsOf: loopModeActions(loopMode == .file ? .file : .playlist))
+    }
+    mpv.performOrdered(options) { [weak self] error in
+      guard let self, self.transport.generation == generation else { return }
+      if error < 0 { self.log("Unable to apply all file-open options: \(error)", level: .warning) }
+      self.mpv.getPropertiesAsync([MPVOption.Window.geometry]) { [weak self] values in
+        guard let self, self.transport.generation == generation else { return }
+        self.cachedGeometry = GeometryDef.parse(values[MPVOption.Window.geometry] as? String ?? "")
+        self.recordMediaOpeningStage("load requested")
+        self.transport.submitOpen()
+        self.runTransport()
+      }
+    }
   }
 
   static func loadKeyBindings() {
@@ -1082,11 +1099,6 @@ class PlayerCore: NSObject {
 
   func startMPV() {
     let startedAt = CACurrentMediaTime()
-    defer {
-      os_log("player=%{public}d stage=mpv initialized elapsed_ms=%{public}.1f",
-             log: Self.mediaOpeningLog, type: .default,
-             playerNumber, (CACurrentMediaTime() - startedAt) * 1000)
-    }
     // set path for youtube-dl
     let oldPath = String(cString: getenv("PATH")!)
     var path = Utility.exeDirURL.path + ":" + oldPath
@@ -1102,66 +1114,69 @@ class PlayerCore: NSObject {
       log("Set http_proxy to \(proxy)")
     }
 
-    mpv.mpvInit()
-    addRemotePlaybackRecoveryHooks()
-    events.emit(.mpvInitialized)
-
-    let audioDevice = Preference.string(for: .audioDevice)!
-    if !getAudioDevices().contains(where: { $0.name == audioDevice }) {
-      log("Audio device configured in settings not found, will default to auto:\n  \(audioDevice)")
-      setAudioDevice("auto")
+    mpv.whenReady { [weak self] ready in
+      guard ready, let self else { return }
+      self.ignorePathInWatchLaterConfig = self.mpv.initialIgnorePathInWatchLaterConfig
+      if self.ignorePathInWatchLaterConfig == true {
+        self.log("Will use filename instead of path when calculating watch later MD5 sum")
+      }
+      self.addRemotePlaybackRecoveryHooks()
+      self.events.emit(.mpvInitialized)
+      self.refreshAudioDeviceSnapshot(reconcile: true)
+      os_log("player=%{public}d stage=mpv initialized elapsed_ms=%{public}.1f",
+             log: Self.mediaOpeningLog, type: .default,
+             self.playerNumber, (CACurrentMediaTime() - startedAt) * 1000)
     }
+    mpv.mpvInit()
   }
 
   func initVideo() {
-    // init mpv render context.
     mpv.mpvInitRendering()
-    // `force-window=immediate` makes audio-only subtitle rendering work with `vo=libmpv`,
-    // but setting it before render initialization can race the VO thread against YINA's
-    // render context setup. Switch to `immediate` only after the render context exists.
-    mpv.setString(MPVOption.Window.forceWindow, "immediate", level: .verbose)
-    mainWindow.videoView.startDisplayLink()
-    log("Initialized rendering")
-    MemoryUsage.shared.logUsage("after rendering initialized")
+    mpv.whenRenderingReady { [weak self] ready in
+      guard ready, let self else { return }
+      self.mainWindow.videoView.startDisplayLink()
+      self.log("Initialized rendering")
+      MemoryUsage.shared.logUsage("after rendering initialized")
+    }
   }
 
-  // unload main window video view
-  func uninitVideo() {
-    if mainWindow.loaded { mainWindow.videoView.uninit() }
-    else { mpv.mpvUninitRendering() }
+  // Unload the video view and wait for the render context and core to be destroyed.
+  private func uninitVideo(completion: @escaping () -> Void) {
+    if mainWindow.loaded { mainWindow.videoView.uninit(completion: completion) }
+    else { mpv.mpvUninitRendering(completion: completion) }
   }
 
-  private func savePlayerState() {
-    savePlaybackPosition()
-    refreshSyncUITimer()
-  }
+  private var stopSavePending = false
+  private var shutdownSavePending = false
+  private var shutdownSubmitted = false
 
-  /// Initiate shutdown of this player.
-  ///
-  /// This method is intended to only be used during application termination. Once shutdown has been initiated player methods
-  /// **must not** be called.
-  /// - Important: As a part of shutting down the player this method sends a quit command to mpv. Even though the command is
-  ///     sent to mpv using the synchronous API mpv executes the quit command asynchronously. The player is not fully shutdown
-  ///     until mpv finishes executing the quit command and shuts down.
-  /// - Note: If the user clicks on `Quit` right after starting to play a video then the background task may still be running and
-  ///     loading files into the playlist and adding subtitles. If that is the case then the background task **must be** stopped before
-  ///     sending a `quit` command to mpv. If the background task is allowed to access mpv after a `quit` command has been
-  ///     sent mpv could crash. The `stop` method takes care of instructing the background task to stop and will wait for it to stop
-  ///     before sending a `stop` command to mpv. _However_ mpv will stop on its own if the end of the video is reached. When
-  ///     that happens while YINA is quitting then this method may be called with the background task still running. If the background
-  ///     task is still running this method only changes the player state. When the background task ends it will notice that shutting
-  ///     down was in progress and will call this method again to continue the process of shutting down..
+  /// Initiate shutdown and wait for the active file's final checkpoint.
   func shutdown() {
-    cancelRemotePlaybackRecovery()
-    mediaPreparationGeneration &+= 1
-    mediaPreparationPending = false
-    preparingURL = nil
-    transport.shutDown(complete: false)
-    publishTransport()
-    finishSubtitleDissolve()
-    guard !backgroundTaskInUse else { return }
+    guard info.state != .shutDown, !shutdownSubmitted else { return }
+    if info.state != .shuttingDown {
+      shutdownSavePending = true
+      savePlaybackPosition { [weak self] in
+        guard let self else { return }
+        self.shutdownSavePending = false
+        self.finishShutdownPreparation()
+      }
+      cancelRemotePlaybackRecovery()
+      mediaPreparationGeneration &+= 1
+      mediaPreparationPending = false
+      preparingURL = nil
+      transport.shutDown(complete: false)
+      publishTransport()
+      refreshSyncUITimer()
+    }
+    if backgroundTaskInUse { stopBackgroundTask() }
+    finishShutdownPreparation()
+  }
+
+  private func finishShutdownPreparation() {
+    guard info.state == .shuttingDown, !shutdownSubmitted, !backgroundTaskInUse,
+          !shutdownSavePending, !stopSavePending else { return }
+    shutdownSubmitted = true
     log("Shutting down")
-    savePlayerState()
     mpv.mpvQuit()
   }
 
@@ -1187,20 +1202,26 @@ class PlayerCore: NSObject {
     cancelRemotePlaybackRecovery()
     subtitleDissolve.abandon()
     let isMPVInitiated = info.state != .shuttingDown
-    let suffix = isMPVInitiated ? " (initiated by mpv)" : ""
-    log("Player has shutdown\(suffix)")
-    transport.shutDown(complete: true)
-    publishTransport()
     if isMPVInitiated {
+      transport.shutDown(complete: false)
+      publishTransport()
       // The user must have used mpv's IPC interface to send a quit command directly to mpv. Must
       // perform the actions that were skipped when YINA's normal shutdown process was bypassed.
       if backgroundTaskInUse {
         stopBackgroundTask()
       }
       mpv.removeObservers()
-      savePlayerState()
+      savePlaybackPosition()
+      refreshSyncUITimer()
     }
-    uninitVideo()
+    uninitVideo { [self] in finishShutdown(isMPVInitiated: isMPVInitiated) }
+  }
+
+  private func finishShutdown(isMPVInitiated: Bool) {
+    let suffix = isMPVInitiated ? " (initiated by mpv)" : ""
+    log("Player has shutdown\(suffix)")
+    transport.shutDown(complete: true)
+    publishTransport()
     postNotification(.yinaPlayerShutdown)
     if isRetiring { MainActor.assumeIsolated { sharedShow.shutdown() } }
     else { DispatchQueue.main.async { [weak self] in self?.sharedShow.stop() } }
@@ -1474,6 +1495,13 @@ class PlayerCore: NSObject {
       log("Playlist step rejected (\(error))", level: .verbose)
     case .accepted:
       if case .load = request.command { recordMediaOpeningStage("load command returned") }
+      if case .stop = request.command {
+        mpv.getPropertiesAsync([MPVProperty.idleActive]) { [weak self] values in
+          guard let self, self.transport.generation == request.generation,
+                self.info.state == .stopping else { return }
+          if values[MPVProperty.idleActive] as? Bool == true { self.idleActiveChanged() }
+        }
+      }
     case .obsolete:
       break
     }
@@ -1502,49 +1530,46 @@ class PlayerCore: NSObject {
       DispatchQueue.main.async { [weak self] in self?.stop() }
       return
     }
-    if pendingUrl == nil { mainWindow.cancelPendingPiPEntry() }
-    cancelRemotePlaybackRecovery()
-    sharedShowLocalMediaChangeRequested()
-    if Thread.isMainThread {
+    guard info.state != .shuttingDown, info.state != .shutDown else { return }
+    if info.state != .stopping {
+      if pendingUrl == nil { mainWindow.cancelPendingPiPEntry() }
+      sharedShowLocalMediaChangeRequested()
       MainActor.assumeIsolated { sharedShow.localStopRequested() }
-    } else {
-      DispatchQueue.main.async { [weak self] in self?.sharedShow.localStopRequested() }
-    }
-    mediaPreparationGeneration &+= 1
-    mediaPreparationPending = false
-    preparingURL = nil
-    guard info.state != .shutDown else { return }
-    mediaOpeningStartedAt = nil
-    savePlaybackPosition()
+      mediaPreparationGeneration &+= 1
+      mediaPreparationPending = false
+      preparingURL = nil
+      mediaOpeningStartedAt = nil
 
-    lastSyncedDisplayPosition = nil
-
-    transport.beginStop()
-    publishTransport()
-
-    // Must first stop the background task if it is running.
-    if backgroundTaskInUse {
-      stopBackgroundTask()
-      return
+      stopSavePending = true
+      savePlaybackPosition { [weak self] in
+        guard let self else { return }
+        self.stopSavePending = false
+        self.finishStopping()
+        self.finishShutdownPreparation()
+      }
+      cancelRemotePlaybackRecovery()
+      lastSyncedDisplayPosition = nil
+      transport.beginStop()
+      publishTransport()
     }
 
-    if info.state != .idle {
-      log("Stopping playback")
-    }
+    if backgroundTaskInUse { stopBackgroundTask() }
+    finishStopping()
+  }
+
+  private func finishStopping() {
+    guard !stopSavePending, !backgroundTaskInUse, info.state == .stopping else { return }
+    log("Stopping playback")
     mainWindow.videoView.stopDisplayLink()
     info.$matchedSubs.withLock { $0.removeAll() }
-
-    // Refresh UI synchronization as it will detect the player is stopping and shutdown the timer.
     refreshSyncUITimer()
-
-    // Do not send a stop command to mpv if it is already stopped.
     transport.submitStop()
     runTransport()
   }
 
   func toggleMute(_ set: Bool? = nil) {
-    let newState = set ?? !mpv.getFlag(MPVOption.Audio.mute)
-    mpv.setFlag(MPVOption.Audio.mute, newState)
+    if let set { mpv.setAsync(MPVOption.Audio.mute, .flag(set)) }
+    else { mpv.performOrdered([.command(["cycle", MPVOption.Audio.mute])]) }
   }
 
   func seek(percent: Double, forceExact: Bool = false) {
@@ -1730,8 +1755,10 @@ class PlayerCore: NSObject {
       }
 
       if !canUseYINAScreenshot {
-        let returnValue = mpv.command(rawString: keyBinding.rawAction)
-        return returnValue == 0
+        mpv.performOrdered([.command(keyBinding.action)]) { [weak self] error in
+          if error < 0 { self?.log("Screenshot command failed (\(error))", level: .error) }
+        }
+        return true
       }
     }
 
@@ -1771,7 +1798,13 @@ class PlayerCore: NSObject {
     guard saveToFile || saveToClipboard else { return }
     log("Screenshot done: saveToFile=\(saveToFile), saveToClipboard=\(saveToClipboard)", level: .verbose)
 
-    guard let imageFolder = mpv.getString(MPVOption.Screenshot.screenshotDir) else { return }
+    mpv.getPropertiesAsync([MPVOption.Screenshot.screenshotDir]) { [weak self] values in
+      guard let self, let folder = values[MPVOption.Screenshot.screenshotDir] as? String else { return }
+      self.processScreenshot(in: folder, saveToFile: saveToFile, saveToClipboard: saveToClipboard)
+    }
+  }
+
+  private func processScreenshot(in imageFolder: String, saveToFile: Bool, saveToClipboard: Bool) {
     guard let lastScreenshotURL = Utility.getLatestScreenshot(from: imageFolder) else { return }
     guard let image = createImage(lastScreenshotURL) else {
       self.sendOSD(.screenshot)
@@ -1815,10 +1848,18 @@ class PlayerCore: NSObject {
   /// a second time it sets the B loop point to the timestamp of the current frame, activating looping and causing mpv to seek back to
   /// the A loop point. When the command is invoked again both loop points are cleared (set to zero) and looping stops.
   func abLoop() {
-    // may subject to change
-    mpv.command(.abLoop)
-    syncAbLoop()
-    sendOSD(.abLoop(info.abLoopStatus))
+    guard let identity = transport.media else { return }
+    mpv.performOrdered([.command(["ab-loop"])]) { [weak self] error in
+      guard let self, error >= 0, self.transport.media == identity else { return }
+      let options = [MPVOption.PlaybackControl.abLoopA, MPVOption.PlaybackControl.abLoopB]
+      self.mpv.getPropertiesAsync(options, forMedia: identity) { [weak self] values in
+        guard let self, self.transport.media == identity, !values.isEmpty else { return }
+        self.abLoopAValue = Self.optionDouble(values[MPVOption.PlaybackControl.abLoopA])
+        self.abLoopBValue = Self.optionDouble(values[MPVOption.PlaybackControl.abLoopB])
+        self.syncAbLoop()
+        self.sendOSD(.abLoop(self.info.abLoopStatus))
+      }
+    }
   }
 
   /// Synchronize YINA with the state of the [mpv](https://mpv.io/manual/stable/) A-B loop command.
@@ -1869,31 +1910,46 @@ class PlayerCore: NSObject {
     }
   }
 
+  private var loopFileStatus: String?
+  private var loopPlaylistStatus: String?
+
   func getLoopMode() -> LoopMode {
-    let loopFileStatus = mpv.getString(MPVOption.PlaybackControl.loopFile)
-    guard loopFileStatus != "inf" else { return .file }
-    if let loopFileStatus, let count = Int(loopFileStatus), count != 0 {
+    if loopFileStatus == "inf" || loopFileStatus.flatMap(Int.init).map({ $0 != 0 }) == true {
       return .file
     }
-    let loopPlaylistStatus = mpv.getString(MPVOption.PlaybackControl.loopPlaylist)
-    guard loopPlaylistStatus != "inf", loopPlaylistStatus != "force" else { return .playlist }
-    guard let loopPlaylistStatus, let count = Int(loopPlaylistStatus) else {
-      return .off
+    if loopPlaylistStatus == "inf" || loopPlaylistStatus == "force" ||
+        loopPlaylistStatus.flatMap(Int.init).map({ $0 != 0 }) == true {
+      return .playlist
     }
-    return count == 0 ? .off : .playlist
+    return .off
+  }
+
+  func loopModesChanged(_ name: String, value: String?) {
+    if name == MPVOption.PlaybackControl.loopFile { loopFileStatus = value }
+    else { loopPlaylistStatus = value }
+    switch getLoopMode() {
+    case .file: sendOSD(.fileLoop)
+    case .playlist: sendOSD(.playlistLoop)
+    case .off: sendOSD(.noLoop)
+    }
+    postNotification(.yinaLoopStatusChanged)
+  }
+
+  private func loopModeActions(_ newMode: LoopMode) -> [MPVAsyncClient.Action] {
+    switch newMode {
+    case .playlist:
+      return [.set(MPVOption.PlaybackControl.loopPlaylist, .string("inf")),
+              .set(MPVOption.PlaybackControl.loopFile, .string("no"))]
+    case .file:
+      return [.set(MPVOption.PlaybackControl.loopFile, .string("inf"))]
+    case .off:
+      return [.set(MPVOption.PlaybackControl.loopPlaylist, .string("no")),
+              .set(MPVOption.PlaybackControl.loopFile, .string("no"))]
+    }
   }
 
   func setLoopMode(_ newMode: LoopMode) {
-    switch newMode {
-    case .playlist:
-      mpv.setString(MPVOption.PlaybackControl.loopPlaylist, "inf")
-      mpv.setString(MPVOption.PlaybackControl.loopFile, "no")
-    case .file:
-      mpv.setString(MPVOption.PlaybackControl.loopFile, "inf")
-    case .off:
-      mpv.setString(MPVOption.PlaybackControl.loopPlaylist, "no")
-      mpv.setString(MPVOption.PlaybackControl.loopFile, "no")
-    }
+    mpv.performOrdered(loopModeActions(newMode))
   }
 
   func nextLoopMode() {
@@ -1901,14 +1957,10 @@ class PlayerCore: NSObject {
   }
 
   func toggleShuffle() {
-    if info.isShuffled {
-      mpv.command(.playlistUnshuffle)
-      info.isShuffled = false
-    } else {
-      mpv.command(.playlistShuffle)
-      info.isShuffled = true
-    }
-    postNotification(.yinaPlaylistChanged)
+    mutatePlaylist({ [weak self] _ in
+      guard let self else { return [] }
+      return [.command([self.info.isShuffled ? "playlist-unshuffle" : "playlist-shuffle"])]
+    }, completion: { [weak self] success in if success { self?.info.isShuffled.toggle() } })
   }
 
   func setVolume(_ volume: Double) {
@@ -1977,63 +2029,48 @@ class PlayerCore: NSObject {
 
   func setVideoAspect(_ aspect: String) {
     if Regex.aspect.matches(aspect) {
-      mpv.setString(MPVOption.Video.videoAspectOverride, aspect)
+      mpv.setAsync(MPVOption.Video.videoAspectOverride, .string(aspect))
       info.unsureAspect = aspect
     } else {
-      mpv.setString(MPVOption.Video.videoAspectOverride, "-1")
+      mpv.setAsync(MPVOption.Video.videoAspectOverride, .string("-1"))
       // if not a aspect string, set aspect to default, and also the info string.
       info.unsureAspect = "Default"
     }
   }
 
   func setVideoRotate(_ degree: Int) {
-    if AppData.rotations.firstIndex(of: degree)! >= 0 {
-      mpv.setInt(MPVOption.Video.videoRotate, degree)
-    }
+    guard AppData.rotations.contains(degree) else { return }
+    mpv.setAsync(MPVOption.Video.videoRotate, .integer(Int64(degree)))
   }
 
   func setFlip(_ enable: Bool) {
-    if enable {
-      if info.flipFilter == nil {
-        let vf = MPVFilter.flip()
-        vf.label = Constants.FilterName.flip
-        if addVideoFilter(vf) {
-          info.flipFilter = vf
-        }
-      }
-    } else {
-      if let vf = info.flipFilter {
-        let _ = removeVideoFilter(vf)
-        info.flipFilter = nil
-      }
+    if enable, info.flipFilter == nil {
+      let filter = MPVFilter.flip()
+      filter.label = Constants.FilterName.flip
+      addFilter(filter.stringFormat, to: MPVProperty.vf)
+    } else if !enable, let filter = info.flipFilter {
+      removeFilter(filter, from: MPVProperty.vf)
     }
   }
 
   func setMirror(_ enable: Bool) {
-    if enable {
-      if info.mirrorFilter == nil {
-        let vf = MPVFilter.mirror()
-        vf.label = Constants.FilterName.mirror
-        if addVideoFilter(vf) {
-          info.mirrorFilter = vf
-        }
-      }
-    } else {
-      if let vf = info.mirrorFilter {
-        let _ = removeVideoFilter(vf)
-        info.mirrorFilter = nil
-      }
+    if enable, info.mirrorFilter == nil {
+      let filter = MPVFilter.mirror()
+      filter.label = Constants.FilterName.mirror
+      addFilter(filter.stringFormat, to: MPVProperty.vf)
+    } else if !enable, let filter = info.mirrorFilter {
+      removeFilter(filter, from: MPVProperty.vf)
     }
   }
 
   func toggleDeinterlace(_ enable: Bool) {
-    mpv.setFlag(MPVOption.Video.deinterlace, enable)
+    mpv.setAsync(MPVOption.Video.deinterlace, .flag(enable))
   }
 
   func toggleHardwareDecoding(_ enable: Bool) {
     let value = String(describing: Preference.enum(for: .hardwareDecoder) as
                        Preference.HardwareDecoderOption)
-    mpv.setString(MPVOption.Video.hwdec, enable ? value : "no")
+    mpv.setAsync(MPVOption.Video.hwdec, .string(enable ? value : "no"))
   }
 
   enum VideoEqualizerType {
@@ -2058,7 +2095,7 @@ class PlayerCore: NSObject {
   }
 
   func loadExternalVideoFile(_ url: URL) {
-    mpv.command(.videoAdd, args: [url.path], checkError: false) { code in
+    mpv.performOrdered([.command(["video-add", url.path])]) { code in
       if code < 0 {
         self.log("Unsupported video: \(url.path)", level: .error)
         DispatchQueue.main.async {
@@ -2069,7 +2106,7 @@ class PlayerCore: NSObject {
   }
 
   func loadExternalAudioFile(_ url: URL) {
-    mpv.command(.audioAdd, args: [url.path], checkError: false) { code in
+    mpv.performOrdered([.command(["audio-add", url.path])]) { code in
       if code < 0 {
         self.log("Unsupported audio: \(url.path)", level: .error)
         DispatchQueue.main.async {
@@ -2161,11 +2198,11 @@ class PlayerCore: NSObject {
     var track: MPVTrack?
     info.$subTracks.withLock { track = $0.first(where: { $0.externalFilename == url.path }) }
     if let track {
-      mpv.command(.subReload, args: [String(track.id)], checkError: false)
+      mpv.performOrdered([.command(["sub-reload", String(track.id)])])
       return
     }
 
-    mpv.command(.subAdd, args: [url.path], checkError: false, level: .verbose) { code in
+    mpv.performOrdered([.command(["sub-add", url.path])]) { code in
       if code < 0 {
         self.log("Unsupported sub: \(url.path)", level: .error)
         // only show alert when the subtitle is added manually
@@ -2186,19 +2223,15 @@ class PlayerCore: NSObject {
 
   func reloadAllSubs() {
     let currentSubName = info.currentTrack(.sub)?.externalFilename
-    info.$subTracks.withLock {
-      for subTrack in $0 {
-        mpv.command(.subReload, args: ["\(subTrack.id)"], checkError: false) { code in
-          if code < 0 {
-            self.log("Failed reloading subtitles: error code \(code)", level: .error)
-          }
-        }
-      }
-    }
-    getTrackInfo()
-    info.$subTracks.withLock {
-      if let currentSub = $0.first(where: {$0.externalFilename == currentSubName}) {
-        setTrack(currentSub.id, forType: .sub)
+    let actions: [MPVAsyncClient.Action] = info.subTracks.map { .command(["sub-reload", String($0.id)]) }
+    let identity = transport.media
+    mpv.performOrdered(actions) { [weak self] error in
+      guard let self, self.transport.media == identity else { return }
+      if error < 0 { self.log("Failed reloading subtitles: error code \(error)", level: .error) }
+      self.trackListChanged { [weak self] in
+        guard let self,
+              let currentSub = self.info.subTracks.first(where: { $0.externalFilename == currentSubName }) else { return }
+        self.setTrack(currentSub.id, forType: .sub)
       }
     }
   }
@@ -2218,91 +2251,180 @@ class PlayerCore: NSObject {
       subtitleTimingSession.edit(delay, context: $0, slot: forPrimary ? .primary : .secondary)
     }
     if let request { saveSubtitleTiming(delay, request: request) }
-    if forPrimary { info.subDelay = delay }
+    if forPrimary { info.subDelay = delay } else { info.secondarySubDelay = delay }
     postNotification(.yinaSubDelayChanged)
     mpv.setAsync(option, .double(delay), coalescing: true)
     if let request { confirmSubtitleTiming(delay, request: request, option: option) }
   }
 
-  func appendToPlaylist(_ path: String, silent: Bool = false) {
-    if !silent { sharedShowLocalMediaChangeRequested() }
-    mpv.playlistAppend(path)
-    info.isShuffled = false
-    if !silent {
-      postNotification(.yinaPlaylistChanged)
+  private struct PlaylistMutation {
+    let generation: UInt64
+    let actions: ([[String: Any]]) -> [MPVAsyncClient.Action]?
+    let completion: ((Bool) -> Void)?
+  }
+
+  private var playlistMutations: [PlaylistMutation] = []
+  private var playlistMutationActive = false
+
+  private func mutatePlaylist(_ actions: @escaping ([[String: Any]]) -> [MPVAsyncClient.Action]?,
+                              completion: ((Bool) -> Void)? = nil) {
+    guard info.state.active else { completion?(false); return }
+    playlistMutations.append(PlaylistMutation(generation: transport.generation, actions: actions,
+                                              completion: completion))
+    runPlaylistMutation()
+  }
+
+  private func runPlaylistMutation() {
+    guard !playlistMutationActive, !playlistMutations.isEmpty else { return }
+    let mutation = playlistMutations.removeFirst()
+    guard transport.generation == mutation.generation, info.state.active else {
+      mutation.completion?(false)
+      runPlaylistMutation()
+      return
+    }
+    playlistMutationActive = true
+    mpv.getPropertiesAsync([MPVProperty.playlist]) { [weak self] values in
+      guard let self else { return }
+      guard self.transport.generation == mutation.generation, self.info.state.active,
+            let playlist = values[MPVProperty.playlist] as? [[String: Any]],
+            let actions = mutation.actions(playlist) else {
+        mutation.completion?(false)
+        self.finishPlaylistMutation()
+        return
+      }
+      self.performPlaylistActions(actions[...], mutation: mutation)
+    }
+  }
+
+  private func performPlaylistActions(_ actions: ArraySlice<MPVAsyncClient.Action>, mutation: PlaylistMutation) {
+    guard transport.generation == mutation.generation, info.state.active else {
+      mutation.completion?(false)
+      finishPlaylistMutation()
+      return
+    }
+    guard let action = actions.first else {
+      mutation.completion?(true)
+      finishPlaylistMutation()
+      return
+    }
+    mpv.performOrdered([action]) { [weak self] error in
+      guard let self else { return }
+      if error >= 0, actions.count == 1 {
+        mutation.completion?(true)
+        self.finishPlaylistMutation()
+      } else if error >= 0 {
+        self.performPlaylistActions(actions.dropFirst(), mutation: mutation)
+      } else {
+        self.log("Playlist mutation failed (\(error))", level: .warning)
+        mutation.completion?(false)
+        self.finishPlaylistMutation()
+      }
+    }
+  }
+
+  private func finishPlaylistMutation() {
+    playlistMutationActive = false
+    if info.state.active {
+      getPlaylist { [weak self] in self?.postNotification(.yinaPlaylistChanged) }
+    }
+    runPlaylistMutation()
+  }
+
+  private func playlistAppend(_ path: String) -> MPVAsyncClient.Action {
+    .command(["loadfile", path, "append"])
+  }
+
+  private func playlistMoveAction(_ from: Int, to: Int) -> MPVAsyncClient.Action {
+    .command(["playlist-move", String(from), String(to)])
+  }
+
+  func addFolderFilesToPlaylist(_ paths: [String], currentPath: String, ticket: Int) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.backgroundQueueTicket == ticket,
+            self.info.currentURL?.path == currentPath else { return }
+      self.mutatePlaylist { [weak self] playlist in
+        guard let self, self.backgroundQueueTicket == ticket,
+              let current = playlist.firstIndex(where: { $0["current"] as? Bool == true }) else { return [] }
+        let split = paths.firstIndex(of: currentPath) ?? paths.endIndex
+        var actions: [MPVAsyncClient.Action] = []
+        for (offset, path) in paths[..<split].enumerated() {
+          actions.append(self.playlistAppend(path))
+          actions.append(self.playlistMoveAction(playlist.count + offset, to: current + offset))
+        }
+        if split < paths.endIndex {
+          actions.append(contentsOf: paths.dropFirst(split + 1).map(self.playlistAppend))
+        }
+        return actions
+      }
     }
   }
 
   func playlistMove(_ from: Int, to: Int) {
     sharedShowLocalMediaChangeRequested()
-    mpv.playlistMove(from, to: to)
-    info.isShuffled = false
-    postNotification(.yinaPlaylistChanged)
+    mutatePlaylist({ [weak self] _ in
+      self.map { [$0.playlistMoveAction(from, to: to)] } ?? []
+    }, completion: { [weak self] success in if success { self?.info.isShuffled = false } })
   }
 
   func playlistReorder(newPlaylist: [MPVPlaylistItem]) {
-    guard Set(info.playlist) == Set(newPlaylist) else { return }
-    if info.playlist == newPlaylist { return }
+    let previous = info.playlist
+    guard Set(previous) == Set(newPlaylist), previous != newPlaylist else { return }
+    let desired = newPlaylist.compactMap { item in previous.firstIndex { $0 === item } }
+    guard desired.count == previous.count else { return }
     sharedShowLocalMediaChangeRequested()
-    info.isShuffled = false
-    mpv.command(.playlistClear)
-    guard let currentPlaying = newPlaylist.firstIndex(where: { $0.isPlaying } ) else {
-      for item in newPlaylist {
-        mpv.playlistAppend(item.filename)
+    mutatePlaylist({ [weak self] playlist in
+      guard let self, playlist.compactMap({ $0["filename"] as? String }) == previous.map(\.filename) else { return [] }
+      var positions = Array(previous.indices)
+      var actions: [MPVAsyncClient.Action] = []
+      for (destination, original) in desired.enumerated() {
+        guard let source = positions.firstIndex(of: original), source != destination else { continue }
+        actions.append(self.playlistMoveAction(source, to: destination))
+        positions.insert(positions.remove(at: source), at: destination)
       }
-      return
-    }
-
-    for i in (0..<currentPlaying).reversed() {
-      mpv.playlistInsert(newPlaylist[i].filename, index: 0)
-    }
-    for i in currentPlaying + 1..<newPlaylist.count {
-      mpv.playlistAppend(newPlaylist[i].filename)
-    }
-
-    postNotification(.yinaPlaylistChanged)
+      return actions
+    }, completion: { [weak self] success in if success { self?.info.isShuffled = false } })
   }
 
   func addToPlaylist(paths: [String], at index: Int = -1) {
+    guard !paths.isEmpty else { return }
     sharedShowLocalMediaChangeRequested()
-    getPlaylist()
-    info.isShuffled = false
-    for path in paths {
-      mpv.playlistAppend(path)
-    }
-    let previousCount = info.$playlist.withLock { $0.count }
-    if index <= previousCount && index >= 0 {
-      for i in 0..<paths.count {
-        playlistMove(previousCount + i, to: index + i)
+    mutatePlaylist({ [weak self] playlist in
+      guard let self else { return [] }
+      var actions = paths.map(self.playlistAppend)
+      if index >= 0 && index < playlist.count {
+        actions += paths.indices.map { self.playlistMoveAction(playlist.count + $0, to: index + $0) }
       }
-    }
-    postNotification(.yinaPlaylistChanged)
+      return actions
+    }, completion: { [weak self] success in if success { self?.info.isShuffled = false } })
   }
 
   func playlistRemove(_ index: Int) {
-    sharedShowLocalMediaChangeRequested()
-    mpv.playlistRemove(index)
-    info.isShuffled = false
-    postNotification(.yinaPlaylistChanged)
+    guard index >= 0 else { return }
+    playlistRemove(IndexSet(integer: index))
   }
 
   func playlistRemove(_ indexSet: IndexSet) {
     guard !indexSet.isEmpty else { return }
     sharedShowLocalMediaChangeRequested()
-    var count = 0
-    for i in indexSet {
-      mpv.playlistRemove(i - count)
-      count += 1
-    }
-    info.isShuffled = false
-    postNotification(.yinaPlaylistChanged)
+    mutatePlaylist({ playlist in
+      indexSet.reversed().filter { $0 < playlist.count }.map { .command(["playlist-remove", String($0)]) }
+    }, completion: { [weak self] success in if success { self?.info.isShuffled = false } })
+  }
+
+  func removeCurrentPlaylistEntry(completion: @escaping (Bool) -> Void) {
+    sharedShowLocalMediaChangeRequested()
+    let identity = transport.media
+    mutatePlaylist({ [weak self] playlist in
+      guard let self, self.transport.media == identity,
+            let index = playlist.firstIndex(where: { $0["current"] as? Bool == true }) else { return nil }
+      return [.command(["playlist-remove", String(index)])]
+    }, completion: completion)
   }
 
   func clearPlaylist() {
     sharedShowLocalMediaChangeRequested()
-    mpv.command(.playlistClear)
-    info.isShuffled = false
-    postNotification(.yinaPlaylistChanged)
+    mutatePlaylist({ _ in [.command(["playlist-clear"])] },
+                   completion: { [weak self] success in if success { self?.info.isShuffled = false } })
   }
 
   func playFileInPlaylist(_ pos: Int) {
@@ -2353,36 +2475,25 @@ class PlayerCore: NSObject {
   }
 
   func setCrop(fromString str: String) {
-    let vwidth = info.videoWidth!
-    let vheight = info.videoHeight!
-    if let aspect = Aspect(string: str) {
-      let cropped = NSMakeSize(CGFloat(vwidth), CGFloat(vheight)).crop(withAspect: aspect)
-      let vf = MPVFilter.crop(w: Int(cropped.width), h: Int(cropped.height), x: nil, y: nil)
-      vf.label = Constants.FilterName.crop
-      setCrop(fromFilter: vf)
-      // warning! may should not update it here
-      info.unsureCrop = str
-      info.cropFilter = vf
-    } else {
-      if let filter = info.cropFilter {
-        let _ = removeVideoFilter(filter)
-        info.unsureCrop = "None"
-      }
+    guard let width = info.videoWidth, let height = info.videoHeight else { return }
+    guard let aspect = Aspect(string: str) else { removeCropFilter(); return }
+    let cropped = NSMakeSize(CGFloat(width), CGFloat(height)).crop(withAspect: aspect)
+    let filter = MPVFilter.crop(w: Int(cropped.width), h: Int(cropped.height), x: nil, y: nil)
+    setCrop(fromFilter: filter) { [weak self] success in
+      if success { self?.info.unsureCrop = str }
     }
   }
 
-  func setCrop(fromFilter filter: MPVFilter) {
+  func setCrop(fromFilter filter: MPVFilter, completion: @escaping (Bool) -> Void = { _ in }) {
     filter.label = Constants.FilterName.crop
-    if addVideoFilter(filter) {
-      info.cropFilter = filter
-    }
+    addFilter(filter.stringFormat, to: MPVProperty.vf, completion: completion)
   }
 
   /// Remove the crop filter managed by YINA.
   func removeCropFilter() {
-    if let vf = info.cropFilter {
-      let _ = removeVideoFilter(vf)
-      info.unsureCrop = "None"
+    guard let filter = info.cropFilter else { return }
+    removeFilter(filter, from: MPVProperty.vf) { [weak self] success in
+      if success { self?.info.unsureCrop = "None" }
     }
   }
 
@@ -2393,208 +2504,157 @@ class PlayerCore: NSObject {
       "equalizer=f=\(freq):t=h:width=\(Double(freq) / 1.224744871):g=\(gains[index])"
     }.joined(separator: ",")
     let filter = MPVFilter(name: "lavfi", label: Constants.FilterName.audioEq, paramString: "[\(paramString)]")
-    mpv.asyncClient.commandLatest("audio-equalizer", arguments: ["af", "add", filter.stringFormat])
-    info.audioEqFilter = filter
+    enqueueFilterOperation(key: "audio-equalizer") { player, identity, done in
+      player.performFilterMutation([.command(["af", "add", filter.stringFormat])], identity: identity, completion: done)
+    }
   }
 
-  /// Add a video filter given as a `MPVFilter` object.
-  ///
-  /// This method will prompt the user to change YINA's video preferences if hardware decoding is set to `auto`.
-  /// - Parameter filter: The filter to add.
-  /// - Returns: `true` if the filter was successfully added, `false` otherwise.
-  func addVideoFilter(_ filter: MPVFilter) -> Bool { addVideoFilter(filter.stringFormat) }
+  private struct FilterOperation {
+    let identity: PlaybackTransport.Media
+    let key: String?
+    let apply: (PlayerCore, PlaybackTransport.Media, @escaping (Bool) -> Void) -> Void
+    let completion: (Bool) -> Void
+  }
 
-  /// Add a video filter given as a string.
-  ///
-  /// This method will prompt the user to change YINA's video preferences if hardware decoding is set to `auto`.
-  /// - Parameter filter: The filter to add.
-  /// - Returns: `true` if the filter was successfully added, `false` otherwise.
-  func addVideoFilter(_ filter: String) -> Bool {
-    log("Adding video filter \(filter)...")
-    // check hwdec
-    let askHwdec: (() -> Bool) = {
-      let panel = NSAlert()
-      panel.messageText = NSLocalizedString("alert.title_warning", comment: "Warning")
-      panel.informativeText = NSLocalizedString("alert.filter_hwdec.message", comment: "")
-      panel.addButton(withTitle: NSLocalizedString("alert.filter_hwdec.turn_off", comment: "Turn off hardware decoding"))
-      panel.addButton(withTitle: NSLocalizedString("alert.filter_hwdec.use_copy", comment: "Switch to Auto(Copy)"))
-      panel.addButton(withTitle: NSLocalizedString("alert.filter_hwdec.abort", comment: "Abort"))
-      switch panel.runModal() {
-      case .alertFirstButtonReturn:  // turn off
-        self.mpv.setString(MPVProperty.hwdec, "no")
-        Preference.set(Preference.HardwareDecoderOption.disabled.rawValue, for: .hardwareDecoder)
-        return true
-      case .alertSecondButtonReturn:
-        self.mpv.setString(MPVProperty.hwdec, "auto-copy")
-        Preference.set(Preference.HardwareDecoderOption.autoCopy.rawValue, for: .hardwareDecoder)
-        return true
-      default:
-        return false
-      }
+  private var filterOperations: [FilterOperation] = []
+  private var filterOperationActive = false
+
+  private func enqueueFilterOperation(key: String? = nil, completion: @escaping (Bool) -> Void = { _ in },
+                                      apply: @escaping (PlayerCore, PlaybackTransport.Media, @escaping (Bool) -> Void) -> Void) {
+    guard info.state.loaded, let identity = transport.media else { completion(false); return }
+    let operation = FilterOperation(identity: identity, key: key, apply: apply, completion: completion)
+    if let key, filterOperations.last?.identity == identity, filterOperations.last?.key == key {
+      filterOperations[filterOperations.count - 1] = operation
+    } else {
+      filterOperations.append(operation)
     }
-    let hwdec = mpv.getString(MPVProperty.hwdec)
-    if hwdec == "auto" {
-      // if not on main thread, post the alert in main thread
-      if Thread.isMainThread {
-        if !askHwdec() { return false }
-      } else {
-        var result = false
-        DispatchQueue.main.sync {
-          result = askHwdec()
+    runFilterOperation()
+  }
+
+  private func runFilterOperation() {
+    guard !filterOperationActive, !filterOperations.isEmpty else { return }
+    let operation = filterOperations.removeFirst()
+    guard info.state.loaded, transport.media == operation.identity else {
+      operation.completion(false)
+      runFilterOperation()
+      return
+    }
+    filterOperationActive = true
+    operation.apply(self, operation.identity) { [weak self] success in
+      guard let self else { operation.completion(false); return }
+      self.filterOperationActive = false
+      operation.completion(success)
+      self.runFilterOperation()
+    }
+  }
+
+  func addFilter(_ filter: String, to property: String, completion: @escaping (Bool) -> Void = { _ in }) {
+    enqueueFilterOperation(completion: completion) { player, identity, done in
+      player.addFilter(filter, to: property, identity: identity, completion: done)
+    }
+  }
+
+  private func addFilter(_ filter: String, to property: String, identity: PlaybackTransport.Media,
+                         completion: @escaping (Bool) -> Void) {
+    let add: MPVAsyncClient.Action = .command([property, "add", filter])
+    if property != MPVProperty.vf {
+      performFilterMutation([add], identity: identity, completion: completion)
+      return
+    }
+
+    mpv.getPropertiesAsync([MPVProperty.hwdec], forMedia: identity) { [weak self] values in
+      guard let self, self.transport.media == identity, !values.isEmpty else { completion(false); return }
+      var actions: [MPVAsyncClient.Action] = []
+      if values[MPVProperty.hwdec] as? String == "auto" {
+        guard let decoder = self.chooseCompatibleFilterDecoder(),
+              self.transport.media == identity else { completion(false); return }
+        actions.append(.set(MPVProperty.hwdec, .string(decoder.description)))
+        Preference.set(decoder.rawValue, for: .hardwareDecoder)
+      }
+      actions.append(add)
+      self.performFilterMutation(actions, identity: identity, completion: completion)
+    }
+  }
+
+  private func chooseCompatibleFilterDecoder() -> Preference.HardwareDecoderOption? {
+    let panel = NSAlert()
+    panel.messageText = NSLocalizedString("alert.title_warning", comment: "Warning")
+    panel.informativeText = NSLocalizedString("alert.filter_hwdec.message", comment: "")
+    panel.addButton(withTitle: NSLocalizedString("alert.filter_hwdec.turn_off", comment: "Turn off hardware decoding"))
+    panel.addButton(withTitle: NSLocalizedString("alert.filter_hwdec.use_copy", comment: "Switch to Auto(Copy)"))
+    panel.addButton(withTitle: NSLocalizedString("alert.filter_hwdec.abort", comment: "Abort"))
+    switch panel.runModal() {
+    case .alertFirstButtonReturn: return .disabled
+    case .alertSecondButtonReturn: return .autoCopy
+    default: return nil
+    }
+  }
+
+  func removeFilter(_ filter: MPVFilter, from property: String, at index: Int? = nil,
+                    completion: @escaping (Bool) -> Void = { _ in }) {
+    if let index {
+      enqueueFilterOperation(completion: completion) { player, identity, done in
+        player.removeFilter(filter, from: property, at: index, identity: identity, completion: done)
+      }
+    } else {
+      removeFilter(filter.label.map { "@" + $0 } ?? filter.stringFormat, from: property, completion: completion)
+    }
+  }
+
+  private func removeFilter(_ filter: MPVFilter, from property: String, at index: Int,
+                            identity: PlaybackTransport.Media, completion: @escaping (Bool) -> Void) {
+    mpv.removeFilter(property, index, expected: filter, forMedia: identity) { [weak self] success in
+      guard let self, self.transport.media == identity else { completion(false); return }
+      self.refreshFilterSnapshot { completion(success) }
+    }
+  }
+
+  func removeFilter(_ filter: String, from property: String, completion: @escaping (Bool) -> Void = { _ in }) {
+    enqueueFilterOperation(completion: completion) { player, identity, done in
+      player.performFilterMutation([.command([property, "remove", filter])], identity: identity, completion: done)
+    }
+  }
+
+  func toggleFilter(_ filter: MPVFilter, in property: String, completion: @escaping (Bool) -> Void) {
+    enqueueFilterOperation(completion: completion) { player, identity, done in
+      player.refreshFilterSnapshot { [weak player] in
+        guard let player, player.transport.media == identity else { done(false); return }
+        let filters = player.filters(for: property)
+        if let index = filters.firstIndex(of: filter) {
+          player.removeFilter(filters[index], from: property, at: index, identity: identity, completion: done)
+        } else {
+          player.addFilter(filter.stringFormat, to: property, identity: identity, completion: done)
         }
-        if !result { return false }
       }
     }
-    // try apply filter
-    var result = true
-    mpv.command(.vf, args: ["add", filter], checkError: false) { result = $0 >= 0 }
-    if !result {
-      log("Failed to add video filter \(filter)", level: .warning)
-    } else {
-      log("Successfully added video filter \(filter)")
-    }
-    return result
   }
 
-  private func logRemoveFilter(type: String, result: Bool, name: String) {
-    if !result {
-      log("Failed to remove \(type) filter \(name)", level: .warning)
-    } else {
-      log("Successfully removed \(type) filter \(name)")
+  func replaceFilter(_ previous: MPVFilter, with replacement: MPVFilter, in property: String, at index: Int,
+                     completion: @escaping (Bool) -> Void) {
+    enqueueFilterOperation(completion: completion) { player, identity, done in
+      player.refreshFilterSnapshot { [weak player] in
+        guard let player, player.transport.media == identity else { done(false); return }
+        var filters = player.filters(for: property)
+        guard filters.indices.contains(index), filters[index] == previous else { done(false); return }
+        filters[index] = replacement
+        let argument = filters.map(\.stringFormat).joined(separator: ",")
+        player.performFilterMutation([.command([property, "set", argument])], identity: identity, completion: done)
+      }
     }
   }
 
-  /// Remove a video filter based on its position in the list of filters.
-  ///
-  /// Removing a filter based on its position within the filter list is the preferred way to do it as per discussion with the mpv project.
-  /// - Parameter filter: The filter to be removed, required only for logging.
-  /// - Parameter index: The index of the filter to be removed.
-  /// - Returns: `true` if the filter was successfully removed, `false` otherwise.
-  func removeVideoFilter(_ filter: MPVFilter, _ index: Int) -> Bool {
-    removeVideoFilter(filter.stringFormat, index)
+  func filters(for property: String) -> [MPVFilter] {
+    property == MPVProperty.vf ? cachedVideoFilters : cachedAudioFilters
   }
 
-  /// Remove a video filter based on its position in the list of filters.
-  ///
-  /// Removing a filter based on its position within the filter list is the preferred way to do it as per discussion with the mpv project.
-  /// - Parameter filter: The filter to be removed, required only for logging.
-  /// - Parameter index: The index of the filter to be removed.
-  /// - Returns: `true` if the filter was successfully removed, `false` otherwise.
-  func removeVideoFilter(_ filter: String, _ index: Int) -> Bool {
-    log("Removing video filter \(filter)...")
-    let result = mpv.removeFilter(MPVProperty.vf, index)
-    logRemoveFilter(type: "video", result: result, name: filter)
-    return result
-  }
-
-  /// Remove a video filter given as a `MPVFilter` object.
-  ///
-  /// If the filter is not labeled then removing using a `MPVFilter` object can be problematic if the filter has multiple parameters.
-  /// Filters that support multiple parameters have more than one valid string representation due to there being no requirement on the
-  /// order in which those parameters are given in a filter. If the order of parameters in the string representation of the filter YINA uses in
-  /// the command sent to mpv does not match the order mpv expects the remove command will not find the filter to be removed. For
-  /// this reason the remove methods that identify the filter to be removed based on its position in the filter list are the preferred way to
-  /// remove a filter.
-  /// - Parameter filter: The filter to remove.
-  /// - Returns: `true` if the filter was successfully removed, `false` otherwise.
-  func removeVideoFilter(_ filter: MPVFilter) -> Bool {
-    if let label = filter.label {
-      return removeVideoFilter("@" + label)
+  private func performFilterMutation(_ actions: [MPVAsyncClient.Action], identity: PlaybackTransport.Media,
+                                     completion: @escaping (Bool) -> Void) {
+    guard transport.media == identity, info.state.loaded else { completion(false); return }
+    mpv.performOrdered(actions) { [weak self] error in
+      guard let self, self.transport.media == identity else { completion(false); return }
+      if error < 0 { self.log("Filter operation failed (\(error))", level: .warning) }
+      self.refreshFilterSnapshot { completion(error >= 0) }
     }
-    return removeVideoFilter(filter.stringFormat)
-  }
-
-  /// Remove a video filter given as a string.
-  ///
-  /// If the filter is not labeled then removing using a string can be problematic if the filter has multiple parameters. Filters that support
-  /// multiple parameters have more than one valid string representation due to there being no requirement on the order in which those
-  /// parameters are given in a filter. If the order of parameters in the string representation of the filter YINA uses in the command sent to
-  /// mpv does not match the order mpv expects the remove command will not find the filter to be removed. For this reason the remove
-  /// methods that identify the filter to be removed based on its position in the filter list are the preferred way to remove a filter.
-  /// - Parameter filter: The filter to remove.
-  /// - Returns: `true` if the filter was successfully removed, `false` otherwise.
-  func removeVideoFilter(_ filter: String) -> Bool {
-    log("Removing video filter \(filter)...")
-    var result = true
-    mpv.command(.vf, args: ["remove", filter], checkError: false) { result = $0 >= 0 }
-    logRemoveFilter(type: "video", result: result, name: filter)
-    return result
-  }
-
-  /// Add an audio filter given as a `MPVFilter` object.
-  /// - Parameter filter: The filter to add.
-  /// - Returns: `true` if the filter was successfully added, `false` otherwise.
-  @discardableResult
-  func addAudioFilter(_ filter: MPVFilter) -> Bool { addAudioFilter(filter.stringFormat) }
-
-  /// Add an audio filter given as a string.
-  /// - Parameter filter: The filter to add.
-  /// - Returns: `true` if the filter was successfully added, `false` otherwise.
-  @discardableResult
-  func addAudioFilter(_ filter: String) -> Bool {
-    log("Adding audio filter \(filter)...")
-    var result = true
-    mpv.command(.af, args: ["add", filter], checkError: false) { result = $0 >= 0 }
-    if !result {
-      log("Failed to add audio filter \(filter)", level: .warning)
-    } else {
-      log("Successfully added audio filter \(filter)")
-    }
-    return result
-  }
-
-  /// Remove an audio filter based on its position in the list of filters.
-  ///
-  /// Removing a filter based on its position within the filter list is the preferred way to do it as per discussion with the mpv project.
-  /// - Parameter filter: The filter to be removed, required only for logging.
-  /// - Parameter index: The index of the filter to be removed.
-  /// - Returns: `true` if the filter was successfully removed, `false` otherwise.
-  func removeAudioFilter(_ filter: MPVFilter, _ index: Int) -> Bool {
-    removeAudioFilter(filter.stringFormat, index)
-  }
-
-  /// Remove an audio filter based on its position in the list of filters.
-  ///
-  /// Removing a filter based on its position within the filter list is the preferred way to do it as per discussion with the mpv project.
-  /// - Parameter filter: The filter to be removed, required only for logging.
-  /// - Parameter index: The index of the filter to be removed.
-  /// - Returns: `true` if the filter was successfully removed, `false` otherwise.
-  func removeAudioFilter(_ filter: String, _ index: Int) -> Bool {
-    log("Removing audio filter \(filter)...")
-    let result = mpv.removeFilter(MPVProperty.af, index)
-    logRemoveFilter(type: "audio", result: result, name: filter)
-    return result
-  }
-
-  /// Remove an audio filter given as a `MPVFilter` object.
-  ///
-  /// If the filter is not labeled then removing using a `MPVFilter` object can be problematic if the filter has multiple parameters.
-  /// Filters that support multiple parameters have more than one valid string representation due to there being no requirement on the
-  /// order in which those parameters are given in a filter. If the order of parameters in the string representation of the filter YINA uses in
-  /// the command sent to mpv does not match the order mpv expects the remove command will not find the filter to be removed. For
-  /// this reason the remove methods that identify the filter to be removed based on its position in the filter list are the preferred way to
-  /// remove a filter.
-  /// - Parameter filter: The filter to remove.
-  /// - Returns: `true` if the filter was successfully removed, `false` otherwise.
-  @discardableResult
-  func removeAudioFilter(_ filter: MPVFilter) -> Bool { removeAudioFilter(filter.stringFormat) }
-
-  /// Remove an audio filter given as a string.
-  ///
-  /// If the filter is not labeled then removing using a string can be problematic if the filter has multiple parameters. Filters that support
-  /// multiple parameters have more than one valid string representation due to there being no requirement on the order in which those
-  /// parameters are given in a filter. If the order of parameters in the string representation of the filter YINA uses in the command sent to
-  /// mpv does not match the order mpv expects the remove command will not find the filter to be removed. For this reason the remove
-  /// methods that identify the filter to be removed based on its position in the filter list are the preferred way to remove a filter.
-  /// - Parameter filter: The filter to remove.
-  /// - Returns: `true` if the filter was successfully removed, `false` otherwise.
-  @discardableResult
-  func removeAudioFilter(_ filter: String) -> Bool {
-    log("Removing audio filter \(filter)...")
-    var result = true
-    mpv.command(.af, args: ["remove", filter], checkError: false)  { result = $0 >= 0 }
-    logRemoveFilter(type: "audio", result: result, name: filter)
-    return result
   }
 
   /// Return the list of audio devices.
@@ -2633,53 +2693,88 @@ class PlayerCore: NSObject {
   /// - Returns: An array of `MPVAudioDevice` objects  that identify the available audio devices.
   private(set) var cachedAudioDevices: [MPVAudioDevice] = []
   private(set) var cachedAudioDevice = "auto"
-  private var audioDeviceRefreshPending = false
+  private var audioDeviceRequestActive = false
+  private var audioDeviceRefreshRequested = false
+  private var audioDeviceReconcileRequested = false
+  private var pendingAudioDevice: String?
   private var audioDeviceCompletions: [() -> Void] = []
 
-  func getAudioDevices() -> [MPVAudioDevice] {
-    refreshAudioDeviceSnapshot()
-    return cachedAudioDevices
+  func refreshAudioDeviceSnapshot(reconcile: Bool = false, completion: (() -> Void)? = nil) {
+    if let completion { audioDeviceCompletions.append(completion) }
+    audioDeviceRefreshRequested = true
+    audioDeviceReconcileRequested = audioDeviceReconcileRequested || reconcile
+    runAudioDeviceRequest()
   }
 
-  func refreshAudioDeviceSnapshot(completion: (() -> Void)? = nil) {
-    guard info.state.active else { completion?(); return }
+  func setAudioDevice(_ name: String, completion: (() -> Void)? = nil) {
     if let completion { audioDeviceCompletions.append(completion) }
-    guard !audioDeviceRefreshPending else { return }
-    audioDeviceRefreshPending = true
+    pendingAudioDevice = name
+    audioDeviceRefreshRequested = true
+    runAudioDeviceRequest()
+  }
+
+  private func runAudioDeviceRequest() {
+    guard !audioDeviceRequestActive else { return }
+    guard info.state != .shuttingDown, info.state != .shutDown else {
+      pendingAudioDevice = nil
+      finishAudioDeviceRequests()
+      return
+    }
+    if let name = pendingAudioDevice {
+      pendingAudioDevice = nil
+      audioDeviceRequestActive = true
+      mpv.performOrdered([.set(MPVProperty.audioDevice, .string(name))]) { [weak self] error in
+        guard let self else { return }
+        self.audioDeviceRequestActive = false
+        if error < 0 { self.log("Could not select audio device \(name) (\(error))", level: .warning) }
+        self.runAudioDeviceRequest()
+      }
+      return
+    }
+    guard audioDeviceRefreshRequested else { finishAudioDeviceRequests(); return }
+
+    let reconcile = audioDeviceReconcileRequested
+    audioDeviceRefreshRequested = false
+    audioDeviceReconcileRequested = false
+    audioDeviceRequestActive = true
     mpv.getPropertiesAsync([MPVProperty.audioDeviceList, MPVProperty.audioDevice, MPVProperty.currentAo]) { [weak self] values in
       guard let self else { return }
-      self.audioDeviceRefreshPending = false
-      defer {
-        let completions = self.audioDeviceCompletions
-        self.audioDeviceCompletions.removeAll()
-        completions.forEach { $0() }
+      self.audioDeviceRequestActive = false
+      // If a selection arrived while reading, settle it before publishing the list.
+      if self.pendingAudioDevice == nil, self.info.state != .shuttingDown, self.info.state != .shutDown {
+        self.applyAudioDeviceSnapshot(values, reconcile: reconcile)
       }
-      guard self.info.state.active else { return }
-      if let list = values[MPVProperty.audioDeviceList] as? [[String: String]] {
-        let ignore = Preference.bool(for: .audioDriverEnableAVFoundation) ? "coreaudio" : "avfoundation"
-        self.cachedAudioDevices = list.map(MPVAudioDevice.init).filter { $0.driver != ignore }
-      }
-      if let device = values[MPVProperty.audioDevice] as? String { self.cachedAudioDevice = device }
-      if let ao = values[MPVProperty.currentAo] as? String,
-         let selected = values[MPVProperty.audioDevice] as? String {
-        let device = MPVAudioDevice(desc: "", name: selected)
-        let invalid = ao == "coreaudio" ? "avfoundation" : "coreaudio"
-        if device.driver == invalid {
-          let replacement = MPVAudioDevice(device, ao)
-          if self.cachedAudioDevices.contains(where: { $0.name == replacement.name }) {
-            self.setAudioDevice(replacement.name)
-          }
-        } else if values[MPVProperty.audioDeviceList] != nil &&
-                    !self.cachedAudioDevices.contains(where: { $0.name == selected }) {
-          self.setAudioDevice("auto")
-        }
-      }
+      self.runAudioDeviceRequest()
     }
   }
 
-  func setAudioDevice(_ name: String) {
-    cachedAudioDevice = name
-    mpv.setAsync(MPVProperty.audioDevice, .string(name))
+  private func applyAudioDeviceSnapshot(_ values: [String: Any], reconcile: Bool) {
+    let listedDevices = values[MPVProperty.audioDeviceList] as? [[String: String]]
+    let avFoundation = Preference.bool(for: .audioDriverEnableAVFoundation)
+    let ignoredDriver = avFoundation ? "coreaudio" : "avfoundation"
+    if let listedDevices {
+      cachedAudioDevices = listedDevices.compactMap { entry in
+        guard let name = entry["name"] else { return nil }
+        let device = MPVAudioDevice(desc: entry["description"] ?? "", name: name)
+        return device.driver == ignoredDriver ? nil : device
+      }
+    }
+    guard let selected = values[MPVProperty.audioDevice] as? String else { return }
+    cachedAudioDevice = selected
+    guard reconcile, selected != "auto", listedDevices != nil,
+          !cachedAudioDevices.contains(where: { $0.name == selected }) else { return }
+
+    let device = MPVAudioDevice(desc: "", name: selected)
+    let driver = values[MPVProperty.currentAo] as? String ?? (avFoundation ? "avfoundation" : "coreaudio")
+    let replacement = MPVAudioDevice(device, driver).name
+    pendingAudioDevice = cachedAudioDevices.contains { $0.name == replacement } ? replacement : "auto"
+    audioDeviceRefreshRequested = true
+  }
+
+  private func finishAudioDeviceRequests() {
+    let completions = audioDeviceCompletions
+    audioDeviceCompletions.removeAll()
+    completions.forEach { $0() }
   }
 
   /// Applies a transient subtitle scale preview to this player only.
@@ -2688,7 +2783,9 @@ class PlayerCore: NSObject {
   }
 
   func setSubScale(_ scale: Double) {
-    Preference.set(Float(scale.clamped(to: SubtitleScale.range)), for: .subScale)
+    let value = scale.clamped(to: SubtitleScale.range)
+    info.subScale = value
+    Preference.set(Float(value), for: .subScale)
   }
 
   /// Applies a transient subtitle position preview to this player only.
@@ -2727,7 +2824,7 @@ class PlayerCore: NSObject {
   }
 
   func setSubEncoding(_ encoding: String) {
-    mpv.setString(MPVOption.Subtitles.subCodepage, encoding)
+    mpv.setAsync(MPVOption.Subtitles.subCodepage, .string(encoding))
     info.subEncoding = encoding
   }
 
@@ -2772,39 +2869,46 @@ class PlayerCore: NSObject {
     mpv.asyncClient.command(["delete-watch-later-config", path])
   }
 
-  func savePlaybackPosition() {
+  private func savePlaybackPosition(completion: @escaping () -> Void = {}) {
     finishSubtitleDissolve()
-    mpv.asyncClient.flushLatest()
     let sharedMedia = info.currentURL
     let sharedPosition = info.videoPosition?.second
     let sharedDuration = info.videoDuration?.second
-    let sharedGeneration: Int? = Thread.isMainThread ?
-      MainActor.assumeIsolated { sharedShow.generationToken } : nil
+    let sharedGeneration = MainActor.assumeIsolated { sharedShow.generationToken }
     DispatchQueue.main.async { [weak self] in
       self?.sharedShow.saveFinal(media: sharedMedia, position: sharedPosition,
                                  duration: sharedDuration, sourceGeneration: sharedGeneration)
     }
-    guard cachedSavePositionOnQuit else { return }
-
-    // The player must be active to be able to save the watch later configuration.
-    if info.state.active && !transport.eof && !isWaitingForRemoteMedia {
-      log("Write watch later config")
-      mpv.asyncClient.command(["write-watch-later-config"])
+    guard cachedSavePositionOnQuit else {
+      DispatchQueue.main.async(execute: completion)
+      return
     }
-    if let url = info.currentURL {
+    if let url = sharedMedia {
       Preference.set(url, for: .iinaLastPlayedFilePath)
-      // Write to cache directly (rather than calling `refreshCachedVideoProgress`).
-      // If user only closed the window but didn't quit the app, this can make sure playlist displays the correct progress.
-      info.setCachedVideoDurationAndProgress(url.path, (duration: info.videoDuration?.second, progress: info.videoPosition?.second))
+      info.setCachedVideoDurationAndProgress(url.path, (duration: sharedDuration, progress: sharedPosition))
     }
-    if let position = info.videoPosition?.second {
-      Preference.set(position, for: .iinaLastPlayedFilePosition)
+    if let position = sharedPosition { Preference.set(position, for: .iinaLastPlayedFilePosition) }
+    guard info.state.loaded, !transport.eof, !isWaitingForRemoteMedia,
+          let identity = transport.media else {
+      DispatchQueue.main.async(execute: completion)
+      return
+    }
+
+    mpv.asyncClient.flushLatest { [weak self] error in
+      guard let self else { completion(); return }
+      if error < 0 { self.log("Unable to flush playback settings (\(error))", level: .warning) }
+      self.mpv.getPropertiesAsync([MPVProperty.path], forMedia: identity) { [weak self] values in
+        guard let self, values[MPVProperty.path] != nil else { completion(); return }
+        self.mpv.asyncClient.command(["write-watch-later-config"]) { [weak self] error in
+          if error < 0 { self?.log("Unable to save the final playback position (\(error))", level: .warning) }
+          completion()
+        }
+      }
     }
   }
 
   func getGeometry() -> GeometryDef? {
-    let geometry = mpv.getString(MPVOption.Window.geometry) ?? ""
-    return GeometryDef.parse(geometry)
+    cachedGeometry
   }
 
   /// Uses an mpv `on_before_start_file` hook to honor mpv's `shuffle` command via YINA CLI.
@@ -2834,11 +2938,13 @@ class PlayerCore: NSObject {
 
       DispatchQueue.main.async { [self] in
         log("Running on_before_start_file hook: shuffling playlist")
-        mpv.command(.playlistShuffle)
-        info.isShuffled = true
-        /// will cancel this file load sequence (so `fileLoaded` will not be called), then will start loading item at index 0
-        mpv.command(.playlistPlayIndex, args: ["0"])
-        next()
+        mpv.performOrdered([.command(["playlist-shuffle"])]) { [weak self] error in
+          guard let self, error >= 0 else { next(); return }
+          self.info.isShuffled = true
+          // Submit the replacement then release the hook so mpv can start it.
+          self.mpv.asyncClient.command(["playlist-play-index", "0"])
+          next()
+        }
       }
     }
 
@@ -2874,6 +2980,7 @@ class PlayerCore: NSObject {
     playbackCheckpoint.reset()
     cachedRemaining = nil
     cachedScaledRemaining = nil
+    applyMusicMetadata([:])
     subtitleText = ""
     secondarySubtitleText = ""
     postNotification(.yinaSubtitleTextChanged)
@@ -2893,7 +3000,7 @@ class PlayerCore: NSObject {
 
     info.currentURL = url
     if let url = info.currentURL {
-      info.mpvMd5 = Utility.mpvWatchLaterMd5(url, ignorePathInWatchLaterConfig)
+      info.mpvMd5 = ignorePathInWatchLaterConfig.map { Utility.mpvWatchLaterMd5(url, $0) }
     }
     info.isNetworkResource = info.currentURL?.isFileURL == false
     if previousURL != info.currentURL {
@@ -2925,27 +3032,13 @@ class PlayerCore: NSObject {
           log("Started auto load")
           try autoLoadFilesInCurrentFolder(ticket: currentTicket)
         }
-        // auto load matched subtitles
-        if let matchedSubs = self.info.getMatchedSubs(path) {
-          log("Found \(matchedSubs.count) subs for current file")
-          var loadedSubs = Set<URL>()
-          for sub in matchedSubs {
-            // filter duplicated matched subtitles, see https://github.com/iina/iina/issues/5399
-            guard !loadedSubs.contains(sub) else { continue }
-            loadedSubs.insert(sub)
-            try checkTicket(currentTicket)
-            loadExternalSubFile(sub, suppressError: true)
-          }
-          // set sub to the first one
-          try checkTicket(currentTicket)
-          setTrack(1, forType: .sub)
-        }
+        let matched = self.info.getMatchedSubs(path) ?? []
         // Restore the previous downloaded selection without contacting a provider.
-        if let url {
-          for sub in OnlineSubtitle.cache.subtitles(for: url) {
-            try checkTicket(currentTicket)
-            loadExternalSubFile(sub, suppressError: true)
-          }
+        let downloaded = url.map { OnlineSubtitle.cache.subtitles(for: $0) } ?? []
+        try checkTicket(currentTicket)
+        DispatchQueue.main.async { [weak self] in
+          guard let self, self.transport.media == identity, self.backgroundQueueTicket == currentTicket else { return }
+          self.applyAutoLoadedSubtitles(matched, downloaded: downloaded, identity: identity)
         }
         autoSearchOnlineSub()
       } catch TicketExpiredError.ticketExpired {
@@ -2974,6 +3067,26 @@ class PlayerCore: NSObject {
     return true
   }
 
+  private func applyAutoLoadedSubtitles(_ matched: [URL], downloaded: [URL], identity: PlaybackTransport.Media) {
+    var seen: Set<URL> = []
+    var actions = matched.filter { seen.insert($0).inserted }
+      .map { MPVAsyncClient.Action.command(["sub-add", $0.path]) }
+    if !matched.isEmpty { actions.append(.set(MPVOption.TrackSelection.sid, .integer(1))) }
+    actions.append(contentsOf: downloaded.filter { seen.insert($0).inserted }
+      .map { .command(["sub-add", $0.path]) })
+
+    // A bad sidecar must not prevent the next one from being tried.
+    func apply(_ pending: ArraySlice<MPVAsyncClient.Action>) {
+      guard transport.media == identity, let action = pending.first else { return }
+      mpv.performOrdered([action]) { [weak self] error in
+        guard self?.transport.media == identity else { return }
+        if error < 0 { self?.log("Auto-loading a subtitle failed (\(error))", level: .warning) }
+        apply(pending.dropFirst())
+      }
+    }
+    apply(actions[...])
+  }
+
   /// A [MPV_EVENT_FILE_LOADED](https://mpv.io/manual/stable/#command-interface-mpv-event-file-loaded)
   /// was received.
   ///
@@ -2981,25 +3094,57 @@ class PlayerCore: NSObject {
   /// - Important: The event may be received after YINA has started to stop and shutdown the core. The event must be ignored if
   ///         the player is no longer active.
   func fileLoaded(_ identity: PlaybackTransport.Media) {
-    guard transport.fileLoaded(identity) else { return }
+    guard transport.media == identity, info.state == .starting else { return }
+    mpv.restoreGlobalSubtitlePreferences { [weak self] error in
+      guard let self, self.transport.media == identity, self.info.state == .starting else { return }
+      if error < 0 { self.log("Unable to restore all subtitle preferences: \(error)", level: .warning) }
+      self.mpv.getPropertiesAsync(Self.fileLoadedProperties, forMedia: identity) { [weak self] values in
+        guard let self, !values.isEmpty, self.transport.fileLoaded(identity) else { return }
+        self.applyLoadedFile(values, identity: identity)
+      }
+    }
+  }
+
+  private static let trackProperties = [
+    MPVProperty.trackList, MPVOption.TrackSelection.aid, MPVOption.TrackSelection.vid,
+    MPVOption.TrackSelection.sid, MPVOption.Subtitles.secondarySid
+  ]
+
+  private static let musicMetadataProperties = [
+    MPVProperty.mediaTitle, "metadata/by-key/album", "metadata/by-key/artist",
+    "chapter-metadata/by-key/performer"
+  ]
+
+  private static let fileLoadedProperties = trackProperties + musicMetadataProperties + [
+    MPVProperty.width, MPVProperty.height, MPVProperty.dwidth, MPVProperty.dheight,
+    MPVProperty.duration, MPVProperty.timePos, MPVProperty.timeRemainingFull,
+    MPVProperty.playtimeRemainingFull, MPVProperty.path, MPVProperty.playlist,
+    MPVProperty.chapter, MPVProperty.chapterList, MPVProperty.voConfigured,
+    MPVProperty.videoParamsRotate, MPVOption.Video.videoRotate,
+    MPVOption.Window.fullscreen, MPVOption.Window.ontop,
+    MPVOption.PlaybackControl.loopFile, MPVOption.PlaybackControl.loopPlaylist,
+    MPVOption.PlaybackControl.abLoopA, MPVOption.PlaybackControl.abLoopB,
+    MPVOption.PlaybackControl.abLoopCount
+  ]
+
+  private func applyLoadedFile(_ values: [String: Any], identity: PlaybackTransport.Media) {
     publishTransport()
-    getTrackInfo()
+    applyTrackInfo(values)
     guard info.audioTracks.isEmpty || info.videoTracks.contains(where: { !$0.isAlbumart }) else {
       stop()
       return
     }
     recordMediaOpeningStage("file loaded")
-    os_log("player=%{public}d vid=%{public}@ aid=%{public}@ video_codec=%{public}@ audio_codec=%{public}@ width=%{public}d height=%{public}d paused=%{public}d",
-           log: Self.mediaOpeningLog, type: .default, playerNumber,
-           mpv.getString(MPVOption.TrackSelection.vid) ?? "unavailable",
-           mpv.getString(MPVOption.TrackSelection.aid) ?? "unavailable",
-           mpv.getString("video-codec") ?? "unavailable",
-           mpv.getString("audio-codec-name") ?? "unavailable",
-           mpv.getInt(MPVProperty.width), mpv.getInt(MPVProperty.height),
-           transport.observedPause == true ? 1 : 0)
     log("File loaded")
-
-    mpv.restoreGlobalSubtitlePreferences()
+    applyMusicMetadata(values)
+    info.chapter = Int(values[MPVProperty.chapter] as? Int64 ?? -1)
+    mainWindow.rotation = Int(values[MPVProperty.videoParamsRotate] as? Int64 ?? 0)
+    info.rotation = Int(values[MPVOption.Video.videoRotate] as? Int64 ?? 0)
+    loopFileStatus = Self.optionString(values[MPVOption.PlaybackControl.loopFile])
+    loopPlaylistStatus = Self.optionString(values[MPVOption.PlaybackControl.loopPlaylist])
+    abLoopAValue = Self.optionDouble(values[MPVOption.PlaybackControl.abLoopA])
+    abLoopBValue = Self.optionDouble(values[MPVOption.PlaybackControl.abLoopB])
+    abLoopCount = Self.optionString(values[MPVOption.PlaybackControl.abLoopCount])
 
     // Must force drawing to cover the case where this player was previously used to play a video
     // and is now playing an audio file without an album cover and without using music mode.
@@ -3007,39 +3152,39 @@ class PlayerCore: NSObject {
     mainWindow.forceDraw("file loaded", always: true)
 
     // Get video size and set the initial window size
-    let width = mpv.getInt(MPVProperty.width)
-    let height = mpv.getInt(MPVProperty.height)
-    let duration = mpv.getDouble(MPVProperty.duration)
+    let width = Int(values[MPVProperty.width] as? Int64 ?? 0)
+    let height = Int(values[MPVProperty.height] as? Int64 ?? 0)
+    let duration = values[MPVProperty.duration] as? Double ?? 0
     let isManuallyOpenedShortFile = info.justOpenedFile && duration.isFinite && duration > 0 &&
       duration < Self.shortFileLoopThreshold
     if !remoteRecovery.retrying {
       keepCurrentFileWindowed = isManuallyOpenedShortFile
       configureLoopModeForLoadedFile(shouldLoop: isManuallyOpenedShortFile)
     }
-    let pos = mpv.getDouble(MPVProperty.timePos)
+    let pos = values[MPVProperty.timePos] as? Double ?? 0
     let remaining = Preference.bool(for: .scaleRemainingTime) ?
-      mpv.getDouble(MPVProperty.playtimeRemainingFull) :
-      mpv.getDouble(MPVProperty.timeRemainingFull)
+      (values[MPVProperty.playtimeRemainingFull] as? Double ?? 0) :
+      (values[MPVProperty.timeRemainingFull] as? Double ?? 0)
     info.videoHeight = height
     info.videoWidth = width
     info.displayWidth = 0
     info.displayHeight = 0
     info.videoDuration = VideoTime(duration)
-    if let filename = mpv.getString(MPVProperty.path) {
+    if let filename = values[MPVProperty.path] as? String {
       info.setCachedVideoDuration(filename, duration)
     }
     info.videoPosition = VideoTime(pos)
     info.videoRemaining = VideoTime(remaining)
     triedUsingExactSeekForCurrentFile = false
-    checkUnsyncedWindowOptions()
+    checkUnsyncedWindowOptions(fullscreen: values[MPVOption.Window.fullscreen] as? Bool ?? false,
+                               ontop: values[MPVOption.Window.ontop] as? Bool ?? false)
     // generate thumbnails if window has loaded video
     if mainWindow.isVideoLoaded {
       generateThumbnails()
     }
-    // call `trackListChanged` to load tracks and check whether need to switch to music mode
-    trackListChanged()
-    getPlaylist()
-    getChapters()
+    updateTrackSelection()
+    applyPlaylist(values[MPVProperty.playlist])
+    applyChapters(values[MPVProperty.chapterList])
     syncAbLoop()
     refreshSyncUITimer()
     // Ported from IINA #6472, commit 4eedabb364bb12509547bbf1ba48d5bdf55445d0.
@@ -3063,10 +3208,13 @@ class PlayerCore: NSObject {
 
     if info.vid == 0 {
       notifyWindowVideoSizeChanged()
-    } else if mpv.getFlag(MPVProperty.voConfigured) {
-      // Reconfiguration may be queued before FILE_LOADED. Use the output
-      // already configured for this media rather than waiting for a second event.
-      onVideoReconfig(identity)
+    } else {
+      if values[MPVProperty.voConfigured] as? Bool == true { applyVideoGeometry(values) }
+      // Reconfiguration can happen while the initial snapshot is in flight.
+      // Recheck once after publishing .loaded, when subsequent events can apply normally.
+      if info.displayWidth == 0 || info.displayHeight == 0 {
+        refreshVideoGeometry(for: identity, requireConfiguredOutput: true)
+      }
     }
 
     if self.isInMiniPlayer {
@@ -3075,9 +3223,9 @@ class PlayerCore: NSObject {
     }
 
     // add to history
-    if let url = info.currentURL {
+    if let url = info.currentURL, let ignorePathInWatchLaterConfig {
       let duration = info.videoDuration ?? .zero
-      let mediaTitle = mpv.getString(MPVProperty.mediaTitle)
+      let mediaTitle = cachedMediaTitle
       // Unfortunately the mpv media-title property returns the filename when there isn't a title.
       // Don't store a title unless the media actually has one.
       let titleToUse: String? = {
@@ -3154,8 +3302,7 @@ class PlayerCore: NSObject {
 
   func afChanged() {
     guard info.state.active else { return }
-    refreshFilterSnapshot()
-    postNotification(.yinaAFChanged)
+    refreshFilterSnapshot { [weak self] in self?.postNotification(.yinaAFChanged) }
   }
 
   private func rememberSubtitleSelection(_ index: Int) {
@@ -3209,15 +3356,19 @@ class PlayerCore: NSObject {
   ///     property is set to `auto` so that both YINA and mpv are in agreement on the selected audio device. For more information
   ///     see issue [#6034](https://github.com/iina/iina/issues/6034).
   func audioDeviceListChanged() {
+    refreshAudioDeviceSnapshot(reconcile: true)
+  }
+
+  func audioDeviceChanged() {
     refreshAudioDeviceSnapshot()
   }
 
-  func chapterChanged() {
+  func chapterChanged(_ chapter: Int) {
     guard info.state.active else { return }
-    info.chapter = Int(mpv.getInt(MPVProperty.chapter))
+    info.chapter = chapter
     syncUI(.time)
     postNotification(.yinaChapterListChanged)
-    postNotification(.yinaMediaTitleChanged)
+    refreshMusicMetadata()
   }
 
   /// The mpv [current-ao](https://mpv.io/manual/stable/#command-interface-current-ao) property changed.
@@ -3225,12 +3376,11 @@ class PlayerCore: NSObject {
   /// When the audio output driver changes it may cause the currently selected audio device to be invalid because a mpv audio device
   /// is tied to a specific audio output driver. Attempt to find and configure the same audio device with the current audio output driver.
   func currentAoChanged() {
-    refreshAudioDeviceSnapshot()
+    refreshAudioDeviceSnapshot(reconcile: true)
   }
 
-  func fullscreenChanged() {
+  func fullscreenChanged(_ fs: Bool) {
     guard mainWindow.loaded, info.state.active else { return }
-    let fs = mpv.getFlag(MPVOption.Window.fullscreen)
     if fs != mainWindow.fsState.isFullscreen {
       mainWindow.toggleWindowFullScreen()
     }
@@ -3281,14 +3431,15 @@ class PlayerCore: NSObject {
     }
   }
 
-  func mediaTitleChanged() {
+  func mediaTitleChanged(_ title: String?) {
     guard info.state.active else { return }
+    cachedMediaTitle = title
     postNotification(.yinaMediaTitleChanged)
+    refreshMusicMetadata()
   }
 
-  func ontopChanged() {
+  func ontopChanged(_ ontop: Bool) {
     guard mainWindow.loaded, info.state.active else { return }
-    let ontop = mpv.getFlag(MPVOption.Window.ontop)
     if ontop != mainWindow.isOntop {
       mainWindow.setWindowFloatingOnTop(ontop)
     }
@@ -3380,6 +3531,7 @@ class PlayerCore: NSObject {
     let observation = subtitleTimingSession.observe(delay, slot: .secondary)
     guard observation.accepted else { return }
     if let request = observation.save { saveSubtitleTiming(delay, request: request) }
+    info.secondarySubDelay = delay
     sendOSD(.secondSubDelay(delay))
     postNotification(.yinaSubDelayChanged)
   }
@@ -3447,7 +3599,8 @@ class PlayerCore: NSObject {
   }
 
   func subScaleChanged(_ scale: Double) {
-    guard scale != 0 else { return }
+    guard scale.isFinite, scale > 0 else { return }
+    info.subScale = scale
     let displayValue = scale >= 1 ? scale : -1 / scale
     let truncated = round(displayValue * 100) / 100
     sendOSD(.subScale(truncated))
@@ -3488,14 +3641,17 @@ class PlayerCore: NSObject {
     }
   }
 
-  func trackListChanged() {
-    // No need to process track list changes if playback is being stopped. Must not process track
-    // list changes if mpv is terminating as accessing mpv once shutdown has been initiated can
-    // trigger a crash.
-    guard info.state.active else { return }
-    log("Track list changed")
-    getTrackInfo()
-    getSelectedTracks()
+  func trackListChanged(completion: (() -> Void)? = nil) {
+    guard info.state.loaded, let identity = transport.media else { return }
+    mpv.getPropertiesAsync(Self.trackProperties, forMedia: identity) { [weak self] values in
+      guard let self, self.transport.media == identity, !values.isEmpty else { return }
+      self.applyTrackInfo(values)
+      self.updateTrackSelection()
+      completion?()
+    }
+  }
+
+  private func updateTrackSelection() {
     restoreSubtitleTiming(forPrimary: true)
     restoreSubtitleTiming(forPrimary: false)
     // File load and later track-list changes share this guard: a secondary
@@ -3519,10 +3675,25 @@ class PlayerCore: NSObject {
   }
 
   func onVideoReconfig(_ identity: PlaybackTransport.Media?) {
-    // If loading file, video reconfig can return 0 width and height.
     guard info.state.loaded, let identity, transport.media == identity else { return }
-    var dwidth = mpv.getInt(MPVProperty.dwidth)
-    var dheight = mpv.getInt(MPVProperty.dheight)
+    refreshVideoGeometry(for: identity)
+  }
+
+  private func refreshVideoGeometry(for identity: PlaybackTransport.Media, requireConfiguredOutput: Bool = false) {
+    var properties = [MPVProperty.dwidth, MPVProperty.dheight]
+    if requireConfiguredOutput { properties.append(MPVProperty.voConfigured) }
+    mpv.getPropertiesAsync(properties, forMedia: identity) { [weak self] values in
+      guard let self, self.transport.media == identity, self.info.state.loaded,
+            !requireConfiguredOutput || values[MPVProperty.voConfigured] as? Bool == true else { return }
+      self.applyVideoGeometry(values)
+    }
+  }
+
+  private func applyVideoGeometry(_ values: [String: Any]) {
+    guard let width = values[MPVProperty.dwidth] as? Int64,
+          let height = values[MPVProperty.dheight] as? Int64 else { return }
+    var dwidth = Int(width)
+    var dheight = Int(height)
     if info.rotation == 90 || info.rotation == 270 {
       swap(&dwidth, &dheight)
     }
@@ -3538,8 +3709,7 @@ class PlayerCore: NSObject {
 
   func vfChanged() {
     guard info.state.active else { return }
-    refreshFilterSnapshot()
-    postNotification(.yinaVFChanged)
+    refreshFilterSnapshot { [weak self] in self?.postNotification(.yinaVFChanged) }
   }
 
   func vidChanged(_ selectedID: Int) {
@@ -3554,9 +3724,8 @@ class PlayerCore: NSObject {
 
   }
 
-  func windowScaleChanged() {
+  func windowScaleChanged(_ windowScale: Double) {
     guard mainWindow.loaded, info.state.active else { return }
-    let windowScale = mpv.getDouble(MPVOption.Window.windowScale)
     if fabs(windowScale - info.cachedWindowScale) > 10e-10 {
       mainWindow.setWindowScale(windowScale)
     }
@@ -3596,16 +3765,14 @@ class PlayerCore: NSObject {
 
    These options currently include fullscreen and ontop.
    */
-  private func checkUnsyncedWindowOptions() {
+  private func checkUnsyncedWindowOptions(fullscreen fs: Bool, ontop: Bool) {
     guard mainWindow.loaded else { return }
-
-    let fs = mpv.getFlag(MPVOption.Window.fullscreen)
     if keepCurrentFileWindowed {
       if mainWindow.fsState.isFullscreen {
         mainWindow.toggleWindowFullScreen()
       }
       if fs {
-        mpv.setFlag(MPVOption.Window.fullscreen, false)
+        mpv.setAsync(MPVOption.Window.fullscreen, .flag(false))
       }
     } else if fs != mainWindow.fsState.isFullscreen {
       DispatchQueue.main.async {
@@ -3613,7 +3780,6 @@ class PlayerCore: NSObject {
       }
     }
 
-    let ontop = mpv.getFlag(MPVOption.Window.ontop)
     if ontop != mainWindow.isOntop {
       DispatchQueue.main.async {
         self.mainWindow.setWindowFloatingOnTop(ontop, updateOnTopStatus: false)
@@ -4181,49 +4347,35 @@ class PlayerCore: NSObject {
 
   // MARK: - Getting info
 
-  func getTrackInfo() {
-    info.audioTracks.removeAll(keepingCapacity: true)
-    info.videoTracks.removeAll(keepingCapacity: true)
-    info.$subTracks.withLock {
-      $0.removeAll(keepingCapacity: true)
-      let raw = mpv.getNode(MPVProperty.trackList)
-      guard let list = raw as? [[String: Any]] else {
-        // Internal error, should not occur.
-        log("Cast of mpv node failed while getting track list: \(String(describing: raw))",
-            level: .error)
-        return
-      }
-      for dict in list {
-        guard let track = MPVTrack(dict) else {
-          // Internal error, should not occur.
-          log("Unable to construct MPVTrack from mpv node map: \(dict)", level: .error)
-          continue
-        }
-        // add to lists
-        switch track.type {
-        case .audio:
-          info.audioTracks.append(track)
-        case .video:
-          info.videoTracks.append(track)
-        case .sub:
-          $0.append(track)
-        default:
-          break
-        }
-      }
+  private func applyTrackInfo(_ values: [String: Any]) {
+    if let entries = values[MPVProperty.trackList] as? [[String: Any]] {
+      let tracks = entries.compactMap(MPVTrack.init)
+      info.audioTracks = tracks.filter { $0.type == .audio }
+      info.videoTracks = tracks.filter { $0.type == .video }
+      info.subTracks = tracks.filter { $0.type == .sub }
+    }
+    info.aid = Int(values[MPVOption.TrackSelection.aid] as? Int64 ?? 0)
+    info.vid = Int(values[MPVOption.TrackSelection.vid] as? Int64 ?? 0)
+    info.sid = Int(values[MPVOption.TrackSelection.sid] as? Int64 ?? 0)
+    info.secondSid = Int(values[MPVOption.Subtitles.secondarySid] as? Int64 ?? 0)
+  }
+
+  func playlistChanged() {
+    guard !playlistMutationActive else { return }
+    getPlaylist()
+  }
+
+  func getPlaylist(completion: (() -> Void)? = nil) {
+    let generation = transport.generation
+    mpv.getPropertiesAsync([MPVProperty.playlist]) { [weak self] values in
+      guard let self, self.transport.generation == generation else { return }
+      self.applyPlaylist(values[MPVProperty.playlist])
+      completion?()
     }
   }
 
-  func getSelectedTracks() {
-    info.aid = mpv.getInt(MPVOption.TrackSelection.aid)
-    info.vid = mpv.getInt(MPVOption.TrackSelection.vid)
-    info.sid = mpv.getInt(MPVOption.TrackSelection.sid)
-    info.secondSid = mpv.getInt(MPVOption.Subtitles.secondarySid)
-  }
-
-  func getPlaylist() {
-    // Take one coherent mpv snapshot before acquiring the app's playlist lock.
-    let entries = mpv.getNode(MPVProperty.playlist) as? [[String: Any]] ?? []
+  private func applyPlaylist(_ value: Any?) {
+    guard let entries = value as? [[String: Any]] else { return }
     let playlist = entries.compactMap { entry -> MPVPlaylistItem? in
       guard let filename = entry["filename"] as? String else { return nil }
       return MPVPlaylistItem(filename: filename,
@@ -4231,21 +4383,29 @@ class PlayerCore: NSObject {
                              isPlaying: entry["playing"] as? Bool ?? false,
                              title: entry["title"] as? String)
     }
-    info.$playlist.withLock { $0 = playlist }
+    guard !zip(info.playlist, playlist).allSatisfy({ first, second in
+      first.filename == second.filename && first.isCurrent == second.isCurrent &&
+        first.isPlaying == second.isPlaying && first.title == second.title
+    }) || info.playlist.count != playlist.count else { return }
+    info.playlist = playlist
+    postNotification(.yinaPlaylistChanged)
     DispatchQueue.main.async { [weak self] in self?.sharedShow.playlistChanged() }
   }
 
   func getChapters() {
-    log("Reloading chapter list", level: .verbose)
-    let entries = mpv.getNode(MPVProperty.chapterList) as? [[String: Any]] ?? []
-    let chapters = entries.enumerated().compactMap { index, entry -> MPVChapter? in
+    guard let identity = transport.media else { return }
+    mpv.getPropertiesAsync([MPVProperty.chapterList], forMedia: identity) { [weak self] values in
+      guard let self, self.transport.media == identity else { return }
+      self.applyChapters(values[MPVProperty.chapterList])
+    }
+  }
+
+  private func applyChapters(_ value: Any?) {
+    guard let entries = value as? [[String: Any]] else { return }
+    info.chapters = entries.enumerated().compactMap { index, entry -> MPVChapter? in
       guard let time = entry["time"] as? Double else { return nil }
       return MPVChapter(title: entry["title"] as? String, startTime: time, index: index)
     }
-    // Instead of modifying existing list, overwrite reference to prev list.
-    // This will avoid concurrent modification crashes
-    info.chapters = chapters
-
     postNotification(.yinaChapterListChanged)
   }
 
@@ -4285,7 +4445,7 @@ class PlayerCore: NSObject {
       }
 
       // if video has rotation
-      let netRotate = mpv.getInt(MPVProperty.videoParamsRotate) - mpv.getInt(MPVOption.Video.videoRotate)
+      let netRotate = mainWindow.rotation - info.rotation
       let rotate = netRotate >= 0 ? netRotate : netRotate + 360
       if rotate == 90 || rotate == 270 {
         swap(&width, &height)
@@ -4297,7 +4457,7 @@ class PlayerCore: NSObject {
   var originalVideoSize: (Int, Int) {
     get {
       if let w = info.videoWidth, let h = info.videoHeight {
-        let netRotate = mpv.getInt(MPVProperty.videoParamsRotate) - mpv.getInt(MPVOption.Video.videoRotate)
+        let netRotate = mainWindow.rotation - info.rotation
         let rotate = netRotate >= 0 ? netRotate : netRotate + 360
         if rotate == 90 || rotate == 270 {
           return (h, w)
@@ -4310,28 +4470,37 @@ class PlayerCore: NSObject {
     }
   }
 
+  private var cachedMediaTitle: String?
+  private var cachedMusicAlbum: String?
+  private var cachedMusicArtist: String?
+  private var cachedChapterPerformer: String?
+
+  private func applyMusicMetadata(_ values: [String: Any]) {
+    cachedMediaTitle = values[MPVProperty.mediaTitle] as? String
+    cachedMusicAlbum = values["metadata/by-key/album"] as? String
+    cachedMusicArtist = values["metadata/by-key/artist"] as? String
+    cachedChapterPerformer = values["chapter-metadata/by-key/performer"] as? String
+  }
+
+  private func refreshMusicMetadata() {
+    guard let identity = transport.media else { return }
+    mpv.getPropertiesAsync(Self.musicMetadataProperties, forMedia: identity) { [weak self] values in
+      guard let self, self.transport.media == identity, !values.isEmpty else { return }
+      self.applyMusicMetadata(values)
+      self.postNotification(.yinaMediaTitleChanged)
+    }
+  }
+
   func getMediaTitle(withExtension: Bool = true) -> String {
-    let mediaTitle = mpv.getString(MPVProperty.mediaTitle)
     let mediaPath = withExtension ? info.currentURL?.path : info.currentURL?.deletingPathExtension().path
-    return mediaTitle ?? mediaPath ?? ""
+    return cachedMediaTitle ?? mediaPath ?? ""
   }
 
   func getMusicMetadata() -> (title: String, album: String, artist: String) {
-    if mpv.getInt(MPVProperty.chapters) > 0 {
-      let chapter = mpv.getInt(MPVProperty.chapter)
-      let chapterTitle = mpv.getString(MPVProperty.chapterListNTitle(chapter))
-      return (
-        chapterTitle ?? mpv.getString(MPVProperty.mediaTitle) ?? "",
-        mpv.getString("metadata/by-key/album") ?? "",
-        mpv.getString("chapter-metadata/by-key/performer") ?? mpv.getString("metadata/by-key/artist") ?? ""
-      )
-    } else {
-      return (
-        mpv.getString(MPVProperty.mediaTitle) ?? "",
-        mpv.getString("metadata/by-key/album") ?? "",
-        mpv.getString("metadata/by-key/artist") ?? ""
-      )
-    }
+    let chapter = info.chapters.first { $0.index == info.chapter }
+    return (chapter?.title ?? cachedMediaTitle ?? "",
+            cachedMusicAlbum ?? "",
+            (chapter == nil ? nil : cachedChapterPerformer) ?? cachedMusicArtist ?? "")
   }
 
   /** Check if there are YINA filters saved in watch_later file. */
@@ -4346,25 +4515,21 @@ class PlayerCore: NSObject {
     if let completion { filterCompletions.append(completion) }
     guard !filterRefreshPending else { filterRefreshAgain = true; return }
     filterRefreshPending = true
-    let url = info.currentURL
+    let callbacks = filterCompletions
+    filterCompletions.removeAll()
+    let identity = transport.media
     mpv.getPropertiesAsync([MPVProperty.vf, MPVProperty.af]) { [weak self] values in
       guard let self else { return }
       self.filterRefreshPending = false
-      if self.info.state.active, self.info.currentURL == url {
+      if self.info.state.active, self.transport.media == identity {
         func filters(_ node: Any?) -> [MPVFilter] {
           guard let list = node as? [[String: Any]] else { return [] }
-          return list.compactMap { entry in
-            guard let name = entry["name"] as? String else { return nil }
-            return MPVFilter(name: name, label: entry["label"] as? String,
-                             params: entry["params"] as? [String: String])
-          }
+          return list.compactMap(MPVController.decodeFilter)
         }
         if values[MPVProperty.vf] != nil { self.cachedVideoFilters = filters(values[MPVProperty.vf]) }
         if values[MPVProperty.af] != nil { self.cachedAudioFilters = filters(values[MPVProperty.af]) }
         self.applySavedFilterSnapshot()
       }
-      let callbacks = self.filterCompletions
-      self.filterCompletions.removeAll()
       callbacks.forEach { $0() }
       if self.filterRefreshAgain {
         self.filterRefreshAgain = false
@@ -4417,6 +4582,7 @@ class PlayerCore: NSObject {
     guard let dict = FFmpegController.probeVideoInfo(forFile: path) else { return }
     let progress: VideoTime? = {
       let url = URL(fileURLWithPath: path)
+      guard let ignorePathInWatchLaterConfig else { return nil }
       let mpvMd5 = Utility.mpvWatchLaterMd5(url, ignorePathInWatchLaterConfig)
       return Utility.playbackProgressFromWatchLater(mpvMd5)
     }()

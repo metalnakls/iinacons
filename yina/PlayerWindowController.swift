@@ -22,7 +22,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
   
   var isOntop = false {
     didSet {
-      player.mpv.setFlag(MPVOption.Window.ontop, isOntop)
+      player.mpv.setAsync(MPVOption.Window.ontop, .flag(isOntop))
     }
   }
   var loaded = false

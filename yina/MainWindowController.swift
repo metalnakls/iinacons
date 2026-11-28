@@ -95,9 +95,8 @@ class MainWindowController: PlayerWindowController {
   var blackWindows: [NSWindow] = []
   var cachedScreens: [NSScreen] = []
 
-  lazy var rotation: Int = {
-    return player.mpv.getInt(MPVProperty.videoParamsRotate)
-  }()
+  // The mpv video-params/rotate observer updates this cache.
+  var rotation: Int = 0
 
 
   var videoViewContainer: NSView!
@@ -302,9 +301,9 @@ class MainWindowController: PlayerWindowController {
       // Must not access mpv while it is asynchronously processing stop and quit commands.
       guard player.info.state.active else { return }
       switch fsState {
-      case .fullscreen: player.mpv.setFlag(MPVOption.Window.fullscreen, true)
+      case .fullscreen: player.mpv.setAsync(MPVOption.Window.fullscreen, .flag(true))
       case .animating:  break
-      case .windowed:   player.mpv.setFlag(MPVOption.Window.fullscreen, false)
+      case .windowed:   player.mpv.setAsync(MPVOption.Window.fullscreen, .flag(false))
       }
     }
   }
@@ -2735,7 +2734,7 @@ class MainWindowController: PlayerWindowController {
     if let videoWidth = player.info.videoWidth {
       let windowScale = Double((frame ?? window.frame).width) / Double(videoWidth)
       player.info.cachedWindowScale = windowScale
-      player.mpv.setDouble(MPVOption.Window.windowScale, windowScale, level: .verbose)
+      player.mpv.setAsync(MPVOption.Window.windowScale, .double(windowScale), coalescing: true)
     }
   }
 

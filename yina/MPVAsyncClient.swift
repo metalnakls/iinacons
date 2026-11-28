@@ -8,11 +8,44 @@ final class MPVAsyncClient {
     case flag(Bool), integer(Int64), double(Double), string(String)
   }
 
+  enum Action {
+    case set(String, Value)
+    case command([String])
+  }
+
+  /// Each next action is submitted only after the previous engine reply. Reads
+  /// and load-hook continuations remain serviceable while a command is pending.
+  /// Submission order alone is not a libmpv execution barrier.
+  func performOrdered(_ actions: [Action], completion: @escaping (Int32) -> Void) {
+    lock.lock(); let epoch = generation; lock.unlock()
+    func advance(_ index: Int, _ error: Int32) {
+      self.lock.lock()
+      let valid = self.handle != nil && self.generation == epoch
+      self.lock.unlock()
+      guard valid else { completion(MPV_ERROR_UNINITIALIZED.rawValue); return }
+      guard error >= 0, index < actions.count else { completion(error); return }
+      switch actions[index] {
+      case .set(let name, let value):
+        self.set(name, value) { advance(index + 1, $0) }
+      case .command(let arguments):
+        self.command(arguments) { advance(index + 1, $0) }
+      }
+    }
+    DispatchQueue.main.async { advance(0, 0) }
+  }
+
   private typealias Completion = (Any?, Int32) -> Void
   private struct PendingReply {
     let completion: Completion
     let deadline: TimeInterval
+    let isMutation: Bool
   }
+  private struct ReplyFence {
+    var ids: Set<UInt64>
+    var error: Int32 = 0
+    let completion: (Int32) -> Void
+  }
+  private var fences: [ReplyFence] = []
   private let lock = NSLock()
   private var handle: OpaquePointer?
   private var nextID: UInt64 = 1 << 63
@@ -38,6 +71,8 @@ final class MPVAsyncClient {
     handle = nil
     generation &+= 1
     let cancelled = replies.values.map(\.completion)
+    let cancelledFences = fences.map(\.completion)
+    fences.removeAll()
     replies.removeAll()
     deadlineTimer?.cancel()
     deadlineTimer = nil
@@ -50,11 +85,12 @@ final class MPVAsyncClient {
     lock.unlock()
     DispatchQueue.main.async {
       cancelled.forEach { $0(nil, MPV_ERROR_UNINITIALIZED.rawValue) }
+      cancelledFences.forEach { $0(MPV_ERROR_UNINITIALIZED.rawValue) }
     }
   }
 
   @discardableResult
-  private func submit(_ completion: @escaping Completion,
+  private func submit(_ completion: @escaping Completion, isMutation: Bool = false,
                       operation: (OpaquePointer, UInt64) -> Int32) -> Int32 {
     lock.lock()
     guard let handle else {
@@ -65,7 +101,7 @@ final class MPVAsyncClient {
     nextID &+= 1
     let id = nextID
     replies[id] = PendingReply(completion: completion,
-                               deadline: ProcessInfo.processInfo.systemUptime + 10)
+                               deadline: ProcessInfo.processInfo.systemUptime + 10, isMutation: isMutation)
     if deadlineTimer == nil {
       let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
       timer.schedule(deadline: .now() + 1, repeating: .seconds(1), leeway: .milliseconds(100))
@@ -90,10 +126,12 @@ final class MPVAsyncClient {
       deadlineTimer?.cancel()
       deadlineTimer = nil
     }
+    let completedFences = releaseFences(ids: Set(expired), error: MPV_ERROR_GENERIC.rawValue)
     lock.unlock()
-    guard !completions.isEmpty else { return }
+    guard !completions.isEmpty || !completedFences.isEmpty else { return }
     DispatchQueue.main.async {
       completions.forEach { $0(nil, MPV_ERROR_GENERIC.rawValue) }
+      completedFences.forEach { $0() }
     }
   }
 
@@ -104,9 +142,28 @@ final class MPVAsyncClient {
       deadlineTimer?.cancel()
       deadlineTimer = nil
     }
+    let completedFences = releaseFences(ids: [id], error: error)
     lock.unlock()
-    guard let completion else { return }
-    DispatchQueue.main.async { completion(value, error) }
+    DispatchQueue.main.async {
+      completion?(value, error)
+      completedFences.forEach { $0() }
+    }
+  }
+
+  /// Caller holds lock. Fences observe accepted requests, not UI callback order.
+  private func releaseFences(ids: Set<UInt64>, error: Int32) -> [() -> Void] {
+    var completed: [() -> Void] = []
+    for index in fences.indices.reversed() {
+      if !fences[index].ids.isDisjoint(with: ids), error < 0, fences[index].error >= 0 {
+        fences[index].error = error
+      }
+      fences[index].ids.subtract(ids)
+      if fences[index].ids.isEmpty {
+        let fence = fences.remove(at: index)
+        completed.append { fence.completion(fence.error) }
+      }
+    }
+    return completed
   }
 
   /// Returns true only for replies belonging to this bridge. mpv-owned payloads
@@ -150,7 +207,7 @@ final class MPVAsyncClient {
 
   @discardableResult
   func command(_ arguments: [String], completion: @escaping (Int32) -> Void = { _ in }) -> Int32 {
-    return submit({ _, error in completion(error) }, operation: { handle, id in
+    return submit({ _, error in completion(error) }, isMutation: true, operation: { handle, id in
       let strings = arguments.map { strdup($0) }
       defer { strings.forEach { free($0) } }
       var pointers = strings.map { UnsafePointer<CChar>($0) } + [nil]
@@ -159,7 +216,7 @@ final class MPVAsyncClient {
   }
 
   func set(_ name: String, _ value: Value, completion: @escaping (Int32) -> Void = { _ in }) {
-    submit({ _, error in completion(error) }, operation: { handle, id in
+    submit({ _, error in completion(error) }, isMutation: true, operation: { handle, id in
       switch value {
       case .flag(let flag):
         var value: Int32 = flag ? 1 : 0
@@ -213,13 +270,17 @@ final class MPVAsyncClient {
     lock.unlock()
   }
 
-  /// Submit the final value of every coalesced control before a subsequent
-  /// checkpoint, stop, or quit command. In-flight writes were submitted first;
-  /// old completion callbacks cannot enqueue a stale value after this barrier.
-  func flushLatest() {
+  /// Wait for accepted mutations, then acknowledge exact coalesced final values.
+  /// A checkpoint/stop/quit must be started from completion, never merely after
+  /// this method returns. Old coalescing callbacks cannot enqueue stale values.
+  func flushLatest(completion: @escaping (Int32) -> Void) {
     precondition(Thread.isMainThread)
     lock.lock()
-    guard handle != nil else { lock.unlock(); return }
+    guard handle != nil else {
+      lock.unlock()
+      completion(MPV_ERROR_UNINITIALIZED.rawValue)
+      return
+    }
     let properties = latest
     let commands = latestCommands
     let propertyKeys = writing.union(latest.keys)
@@ -230,9 +291,16 @@ final class MPVAsyncClient {
     runningCommands.removeAll()
     for name in propertyKeys { writeEpoch[name, default: 0] &+= 1 }
     for key in commandKeys { commandEpoch[key, default: 0] &+= 1 }
+    let pending = Set(replies.filter { $0.value.isMutation }.map(\.key))
+    let finalActions: [Action] = properties.map { .set($0.key, $0.value) } +
+      commands.map { .command($0.value) }
+    let finish: (Int32) -> Void = { [weak self] error in
+      guard error >= 0, let self else { completion(error); return }
+      self.performOrdered(finalActions, completion: completion)
+    }
+    if !pending.isEmpty { fences.append(ReplyFence(ids: pending, completion: finish)) }
     lock.unlock()
-    for (name, value) in properties { set(name, value) }
-    for (_, arguments) in commands { command(arguments) }
+    if pending.isEmpty { finish(0) }
   }
 
   func commandLatest(_ key: String, arguments: [String]) {

@@ -92,10 +92,55 @@ class MPVController: NSObject {
   }
 
   // The mpv_handle
-  var mpv: OpaquePointer!
+  private var mpv: OpaquePointer!
   var mpvRenderContext: OpaquePointer?
   let asyncClient = MPVAsyncClient()
   private var quitEnqueuePending = false
+  private let initializationQueue = DispatchQueue(label: "tsmc.yina.engine-lifecycle", qos: .userInitiated)
+  private var initializationStarted = false
+  private var initializationFinished = false
+  private var initializationSucceeded = false
+  @Atomic private var destructionRequested = false
+  private var readyWaiters: [(Bool) -> Void] = []
+  private var renderingWaiters: [(Bool) -> Void] = []
+  private var renderingStarted = false
+  private var renderingFinished = false
+  private(set) var initialIgnorePathInWatchLaterConfig: Bool?
+
+  func whenReady(_ completion: @escaping (Bool) -> Void) {
+    guard Thread.isMainThread else {
+      DispatchQueue.main.async { self.whenReady(completion) }
+      return
+    }
+    if destructionRequested { completion(false) }
+    else if initializationFinished { completion(initializationSucceeded) }
+    else { readyWaiters.append(completion) }
+  }
+
+  func whenRenderingReady(_ completion: @escaping (Bool) -> Void) {
+    precondition(Thread.isMainThread)
+    if destructionRequested || (initializationFinished && !initializationSucceeded) { completion(false) }
+    else if renderingFinished { completion(mpvRenderContext != nil) }
+    else { renderingWaiters.append(completion) }
+  }
+
+  private func finishInitialization(_ success: Bool) {
+    precondition(Thread.isMainThread)
+    initializationFinished = true
+    initializationSucceeded = success && !destructionRequested
+    let callbacks = readyWaiters
+    readyWaiters.removeAll()
+    callbacks.forEach { $0(initializationSucceeded) }
+    if !initializationSucceeded { finishRenderingInitialization() }
+  }
+
+  private func finishRenderingInitialization() {
+    precondition(Thread.isMainThread)
+    renderingFinished = true
+    let callbacks = renderingWaiters
+    renderingWaiters.removeAll()
+    callbacks.forEach { $0(!destructionRequested && mpvRenderContext != nil) }
+  }
   private let subtitlePresentation = SubtitlePresentationState()
   private var subtitlePresentationGeneration: UInt64 = 0
 
@@ -167,6 +212,7 @@ class MPVController: NSObject {
     MPVProperty.vf: MPV_FORMAT_NONE,
     MPVProperty.af: MPV_FORMAT_NONE,
     MPVProperty.audioDeviceList: MPV_FORMAT_NONE,
+    MPVProperty.audioDevice: MPV_FORMAT_NONE,
     MPVOption.TrackSelection.vid: MPV_FORMAT_INT64,
     MPVOption.TrackSelection.aid: MPV_FORMAT_INT64,
     MPVOption.TrackSelection.sid: MPV_FORMAT_INT64,
@@ -175,6 +221,10 @@ class MPVController: NSObject {
     MPVOption.PlaybackControl.loopPlaylist: MPV_FORMAT_STRING,
     MPVOption.PlaybackControl.loopFile: MPV_FORMAT_STRING,
     MPVProperty.chapter: MPV_FORMAT_INT64,
+    MPVProperty.playlist: MPV_FORMAT_NONE,
+    MPVOption.PlaybackControl.abLoopA: MPV_FORMAT_STRING,
+    MPVOption.PlaybackControl.abLoopB: MPV_FORMAT_STRING,
+    MPVOption.PlaybackControl.abLoopCount: MPV_FORMAT_STRING,
     MPVOption.Video.deinterlace: MPV_FORMAT_FLAG,
     MPVOption.Video.hwdec: MPV_FORMAT_STRING,
     MPVOption.Video.videoRotate: MPV_FORMAT_INT64,
@@ -288,6 +338,9 @@ class MPVController: NSObject {
    Init the mpv context, set options
    */
   func mpvInit() {
+    precondition(Thread.isMainThread)
+    guard !initializationStarted else { return }
+    initializationStarted = true
     // Create a new mpv instance and an associated client API handle to control the mpv instance.
     mpv = mpv_create()
     if AppEnvironment.isCleanStart {
@@ -680,88 +733,93 @@ class MPVController: NSObject {
     // Request tick event.
     // chkErr(mpv_request_event(mpv, MPV_EVENT_TICK, 1))
 
-    // Set a custom function that should be called when there are new events.
-    mpv_set_wakeup_callback(self.mpv, { (ctx) in
-      let mpvController = unsafeBitCast(ctx, to: MPVController.self)
-      mpvController.readEvents()
-      }, mutableRawPointerOf(obj: self))
-
     // Observe properties.
     observeProperties.forEach { (k, v) in
       mpv_observe_property(mpv, 0, k, v)
     }
 
-    // Initialize an uninitialized mpv instance. If the mpv instance is already running, an error is returned.
-    chkErr(mpv_initialize(mpv))
-    asyncClient.activate(mpv)
+    initializationQueue.async { [self] in
+      // Initialize an uninitialized mpv instance. If the mpv instance is already running, an error is returned.
+      guard let handle = mpv else {
+        DispatchQueue.main.async { self.finishInitialization(false) }
+        return
+      }
+      let error = mpv_initialize(handle)
+      guard error >= 0, !destructionRequested else {
+        log("Engine initialization failed or was canceled (\(error))", level: .error)
+        DispatchQueue.main.async { self.finishInitialization(false) }
+        return
+      }
+      asyncClient.activate(handle)
+      // Set a custom function that should be called when there are new events.
+      mpv_set_wakeup_callback(self.mpv, { (ctx) in
+        let mpvController = unsafeBitCast(ctx, to: MPVController.self)
+        mpvController.readEvents()
+        }, mutableRawPointerOf(obj: self))
 
-    // The option watch-later-options is not available until after the mpv instance is initialized.
-    // Keep global subtitle preferences out of per-file watch-later state unless the user explicitly
-    // supplies a custom watch-later option list in advanced settings.
-    if !userOptionsContains(MPVOption.WatchLater.watchLaterOptions),
-       var watchLaterOptions = getString(MPVOption.WatchLater.watchLaterOptions) {
-      let globalSubtitleOptions: Set = [
-        MPVOption.Subtitles.subScale,
-        MPVOption.Subtitles.subPos,
-        MPVOption.Subtitles.secondarySubPos,
-        MPVOption.Subtitles.subVisibility,
-        MPVOption.Subtitles.secondarySubVisibility,
-        MPVOption.Subtitles.subUseMargins,
-        MPVOption.Subtitles.subAssForceMargins,
-      ]
-      let savedOptions = watchLaterOptions.components(separatedBy: ",")
-      let filteredOptions = savedOptions.filter { !globalSubtitleOptions.contains($0) }
-      if filteredOptions.count != savedOptions.count {
-        log("Removing global subtitle options from \(MPVOption.WatchLater.watchLaterOptions)")
-        watchLaterOptions = filteredOptions.joined(separator: ",")
-        chkErr(setOptionString(MPVOption.WatchLater.watchLaterOptions, watchLaterOptions, level: .verbose))
+
+
+      // The option watch-later-options is not available until after the mpv instance is initialized.
+      // Keep global subtitle preferences out of per-file watch-later state unless the user explicitly
+      // supplies a custom watch-later option list in advanced settings.
+      if !userOptionsContains(MPVOption.WatchLater.watchLaterOptions),
+         var watchLaterOptions = getString(MPVOption.WatchLater.watchLaterOptions) {
+        let globalSubtitleOptions: Set = [
+          MPVOption.Subtitles.subScale,
+          MPVOption.Subtitles.subPos,
+          MPVOption.Subtitles.secondarySubPos,
+          MPVOption.Subtitles.subVisibility,
+          MPVOption.Subtitles.secondarySubVisibility,
+          MPVOption.Subtitles.subUseMargins,
+          MPVOption.Subtitles.subAssForceMargins,
+        ]
+        let savedOptions = watchLaterOptions.components(separatedBy: ",")
+        let filteredOptions = savedOptions.filter { !globalSubtitleOptions.contains($0) }
+        if filteredOptions.count != savedOptions.count {
+          log("Removing global subtitle options from \(MPVOption.WatchLater.watchLaterOptions)")
+          watchLaterOptions = filteredOptions.joined(separator: ",")
+          chkErr(setOptionString(MPVOption.WatchLater.watchLaterOptions, watchLaterOptions, level: .verbose))
+        }
+      }
+
+      // Useful to log the value of this option as users often ask about what the Watch Later feature
+      // remembers.
+      if let watchLaterOptions = getString(MPVOption.WatchLater.watchLaterOptions) {
+        let sorted = watchLaterOptions.components(separatedBy: ",").sorted().joined(separator: ",")
+        log("Options mpv is configured to save in watch later files: \(sorted)")
+      }
+
+      // Must be called after mpv_initialize which sets the default value for hwdec-codecs.
+      adjustCodecWhiteList()
+
+      // Set options that can be override by user's config. mpv will log user config when initialize,
+      // so we put them here.
+      chkErr(setOptionString(MPVOption.Video.vo, "libmpv", level: .verbose))
+      chkErr(setOptionString(MPVOption.Window.keepaspect, "yes", level: .verbose))
+      chkErr(setOptionString(MPVOption.Video.gpuHwdecInterop, "auto", level: .verbose))
+      let ignorePath = getFlag(MPVOption.WatchLater.ignorePathInWatchLaterConfig)
+      DispatchQueue.main.async {
+        self.initialIgnorePathInWatchLaterConfig = ignorePath
+        self.finishInitialization(true)
       }
     }
-
-    // Useful to log the value of this option as users often ask about what the Watch Later feature
-    // remembers.
-    if let watchLaterOptions = getString(MPVOption.WatchLater.watchLaterOptions) {
-      let sorted = watchLaterOptions.components(separatedBy: ",").sorted().joined(separator: ",")
-      log("Options mpv is configured to save in watch later files: \(sorted)")
-    }
-
-    // Must be called after mpv_initialize which sets the default value for hwdec-codecs.
-    adjustCodecWhiteList()
-
-    // Set options that can be override by user's config. mpv will log user config when initialize,
-    // so we put them here.
-    chkErr(setOptionString(MPVOption.Video.vo, "libmpv", level: .verbose))
-    chkErr(setOptionString(MPVOption.Window.keepaspect, "yes", level: .verbose))
-    chkErr(setOptionString(MPVOption.Video.gpuHwdecInterop, "auto", level: .verbose))
   }
 
   /// Reapplies global subtitle preferences after mpv restores a legacy watch-later file.
   /// Explicit advanced mpv options, including a custom watch-later option list, retain precedence.
-  func restoreGlobalSubtitlePreferences() {
-    guard !userOptionsContains(MPVOption.WatchLater.watchLaterOptions) else { return }
-
-    if !userOptionsContains(MPVOption.Subtitles.subVisibility) {
-      setFlag(MPVOption.Subtitles.subVisibility, Preference.bool(for: .subVisibility))
-    }
-    if !userOptionsContains(MPVOption.Subtitles.secondarySubVisibility) {
-      setFlag(MPVOption.Subtitles.secondarySubVisibility,
-              Preference.bool(for: .secondarySubVisibility))
-    }
-    if !userOptionsContains(MPVOption.Subtitles.subScale) {
-      setDouble(MPVOption.Subtitles.subScale, Double(Preference.float(for: .subScale)))
-    }
-    if !userOptionsContains(MPVOption.Subtitles.subPos) {
-      setDouble(MPVOption.Subtitles.subPos, Double(Preference.float(for: .subPos)))
-    }
-    if !userOptionsContains(MPVOption.Subtitles.secondarySubPos) {
-      setDouble(MPVOption.Subtitles.secondarySubPos, Double(Preference.float(for: .secondarySubPos)))
-    }
-    if !userOptionsContains(MPVOption.Subtitles.subUseMargins) {
-      setFlag(MPVOption.Subtitles.subUseMargins, Preference.bool(for: .displayInLetterBox))
-    }
-    if !userOptionsContains(MPVOption.Subtitles.subAssForceMargins) {
-      setFlag(MPVOption.Subtitles.subAssForceMargins, Preference.bool(for: .displayInLetterBox))
-    }
+  func restoreGlobalSubtitlePreferences(completion: @escaping (Int32) -> Void = { _ in }) {
+    guard !userOptionsContains(MPVOption.WatchLater.watchLaterOptions) else { completion(0); return }
+    let preferences: [(String, MPVAsyncClient.Value)] = [
+      (MPVOption.Subtitles.subVisibility, .flag(Preference.bool(for: .subVisibility))),
+      (MPVOption.Subtitles.secondarySubVisibility, .flag(Preference.bool(for: .secondarySubVisibility))),
+      (MPVOption.Subtitles.subScale, .double(Double(Preference.float(for: .subScale)))),
+      (MPVOption.Subtitles.subPos, .double(Double(Preference.float(for: .subPos)))),
+      (MPVOption.Subtitles.secondarySubPos, .double(Double(Preference.float(for: .secondarySubPos)))),
+      (MPVOption.Subtitles.subUseMargins, .flag(Preference.bool(for: .displayInLetterBox))),
+      (MPVOption.Subtitles.subAssForceMargins, .flag(Preference.bool(for: .displayInLetterBox)))
+    ]
+    performOrdered(preferences.filter { !userOptionsContains($0.0) }.map { .set($0.0, $0.1) },
+                   completion: completion)
   }
 
   /// Initialize the `mpv` renderer.
@@ -771,11 +829,30 @@ class MPVController: NSObject {
   /// - Note: Advanced control must be enabled for the screenshot command to work when the window flag is used. See issue
   ///         [#4822](https://github.com/iina/iina/issues/4822) for details.
   func mpvInitRendering() {
+    precondition(Thread.isMainThread)
+    guard !renderingStarted else { return }
+    renderingStarted = true
+    whenReady { [weak self] ready in
+      guard let self else { return }
+      guard ready, !self.quitEnqueuePending, !self.destructionRequested else {
+        self.finishRenderingInitialization()
+        return
+      }
+      self.createRenderingContext()
+    }
+  }
+
+  private func createRenderingContext() {
     guard let mpv else {
       fatalError("mpvInitRendering() should be called after mpv handle being initialized!")
     }
 #if IINA_ENABLE_METAL_RENDERER
     let layer = player.mainWindow.videoView.videoLayer
+    layer.performRenderOperation { [self, layer] in
+      guard !destructionRequested else {
+        DispatchQueue.main.async { self.finishRenderingInitialization() }
+        return
+      }
     let apiType = UnsafeMutableRawPointer(mutating: (MPV_RENDER_API_TYPE_METAL as NSString).utf8String)
     var metalInitParams = mpv_metal_init_params(
       layer: Unmanaged.passUnretained(layer).toOpaque(),
@@ -795,6 +872,8 @@ class MPVController: NSObject {
     }
     mpv_render_context_set_update_callback(mpvRenderContext!, mpvUpdateCallback,
                                            mutableRawPointerOf(obj: layer))
+      DispatchQueue.main.async { self.finishRenderingInitialization() }
+    }
 #else
     let apiType = UnsafeMutableRawPointer(mutating: (MPV_RENDER_API_TYPE_OPENGL as NSString).utf8String)
     var openGLInitParams = mpv_opengl_init_params(get_proc_address: mpvGetOpenGLFunc,
@@ -813,6 +892,7 @@ class MPVController: NSObject {
       openGLContext = CGLGetCurrentContext()
       mpv_render_context_set_update_callback(mpvRenderContext!, mpvUpdateCallback, mutableRawPointerOf(obj: player.mainWindow.videoView.videoLayer))
     }
+    finishRenderingInitialization()
 #endif
   }
 
@@ -839,14 +919,29 @@ class MPVController: NSObject {
   }
 #endif
 
-  func mpvUninitRendering() {
+  func mpvUninitRendering(completion: @escaping () -> Void = {}) {
+    destructionRequested = true
     asyncClient.invalidate()
     if let context = mpvRenderContext {
       mpv_render_context_set_update_callback(context, nil, nil)
       mpv_render_context_free(context)
       mpvRenderContext = nil
     }
-    if let handle = mpv { mpv_destroy(handle); mpv = nil }
+    // Initialization and event reading finish before the sole handle owner frees
+    // it. New wakeups only see destructionRequested; UI never waits for teardown.
+    initializationQueue.async { [self] in
+      queue.async { [self] in
+        if let handle = mpv {
+          mpv_set_wakeup_callback(handle, nil, nil)
+          mpv_destroy(handle)
+          mpv = nil
+        }
+        DispatchQueue.main.async {
+          self.finishInitialization(false)
+          completion()
+        }
+      }
+    }
   }
 
   func mpvReportSwap() {
@@ -893,14 +988,16 @@ class MPVController: NSObject {
   func mpvQuit() {
     guard !quitEnqueuePending, mpv != nil else { return }
     quitEnqueuePending = true
-    asyncClient.flushLatest()
-    // Remove observers for YINA preference. Must not attempt to change a mpv setting
-    // in response to a YINA preference change while mpv is shutting down.
     removeOptionObservers()
-    // Remove observers for mpv properties. Because 0 was passed for reply_userdata when
-    // registering mpv property observers all observers can be removed in one call.
-    mpv_unobserve_property(mpv, 0)
-    enqueueQuit()
+    whenReady { [weak self] ready in
+      guard let self, ready, !self.destructionRequested else { return }
+      self.asyncClient.flushLatest { [weak self] error in
+        guard let self, !self.destructionRequested else { return }
+        if error < 0 { self.log("Pending writes failed before quit (\(error))", level: .error) }
+        mpv_unobserve_property(self.mpv, 0)
+        self.enqueueQuit()
+      }
+    }
   }
 
   private func enqueueQuit() {
@@ -983,13 +1080,48 @@ class MPVController: NSObject {
   }
 
   func getStringsAsync(_ names: [String], completion: @escaping ([String: String]) -> Void) {
-    asyncClient.get(names, strings: true) { values in
-      completion(values.compactMapValues { $0 as? String })
+    whenReady { [weak self] ready in
+      guard ready, let self, !self.quitEnqueuePending else { completion([:]); return }
+      self.asyncClient.get(names, strings: true) { values in
+        completion(values.compactMapValues { $0 as? String })
+      }
     }
   }
 
   func getPropertiesAsync(_ names: [String], completion: @escaping ([String: Any]) -> Void) {
-    asyncClient.get(names, completion: completion)
+    whenReady { [weak self] ready in
+      guard ready, let self, !self.quitEnqueuePending else { completion([:]); return }
+      self.asyncClient.get(names, completion: completion)
+    }
+  }
+
+  func getPropertiesAsync(_ names: [String], forMedia identity: PlaybackTransport.Media,
+                          completion: @escaping ([String: Any]) -> Void) {
+    getPropertiesAsync(names) { [weak self] values in
+      guard self?.engineMedia == identity else { completion([:]); return }
+      completion(values)
+    }
+  }
+
+  func performOrdered(_ actions: [MPVAsyncClient.Action], completion: @escaping (Int32) -> Void = { _ in }) {
+    let rendered = actions.map { action -> MPVAsyncClient.Action in
+      if case .set(let name, .flag(let flag)) = action {
+        return .set(name, .flag(subtitlePresentation.renderedValue(flag, for: name)))
+      }
+      return action
+    }
+    whenReady { [weak self] ready in
+      guard ready, let self, !self.quitEnqueuePending else {
+        completion(MPV_ERROR_UNINITIALIZED.rawValue)
+        return
+      }
+      self.asyncClient.performOrdered(rendered) { [weak self] error in
+      for action in actions {
+        if case .set(let name, _) = action { self?.previewSettingsChanged(name) }
+      }
+        completion(error)
+      }
+    }
   }
 
   func setAsync(_ name: String, _ value: MPVAsyncClient.Value, coalescing: Bool = false) {
@@ -997,11 +1129,15 @@ class MPVController: NSObject {
     if case .flag(let desired) = value {
       value = .flag(subtitlePresentation.renderedValue(desired, for: name))
     }
-    if coalescing { asyncClient.setLatest(name, value) }
-    else { asyncClient.set(name, value) { [weak self] error in
+    let renderedValue = value
+    whenReady { [weak self] ready in
+      guard ready, let self, !self.quitEnqueuePending else { return }
+      if coalescing { self.asyncClient.setLatest(name, renderedValue) }
+      else { self.asyncClient.set(name, renderedValue) { [weak self] error in
       if error < 0 { self?.log("Async property failed: \(name) (\(error))", level: .warning) }
     } }
-    previewSettingsChanged(name)
+      self.previewSettingsChanged(name)
+    }
   }
 
   private func previewSettingsChanged(_ name: String) {
@@ -1085,132 +1221,48 @@ class MPVController: NSObject {
     return str
   }
 
-  /** Get filter. only "af" or "vf" is supported for name */
-  func getFilters(_ name: String) -> [MPVFilter] {
-    Logger.ensure(name == MPVProperty.vf || name == MPVProperty.af, "getFilters() do not support \(name)!")
-
-    var result: [MPVFilter] = []
-    var node = mpv_node()
-    mpv_get_property(mpv, name, MPV_FORMAT_NODE, &node)
-    guard let filters = (try? MPVNode.parse(node)!) as? [[String: Any?]] else { return result }
-    filters.forEach { f in
-      let filter = MPVFilter(name: f["name"] as! String,
-                             label: f["label"] as? String,
-                             params: f["params"] as? [String: String])
-      result.append(filter)
-    }
-    mpv_free_node_contents(&node)
-    return result
+  static func decodeFilter(_ value: Any?) -> MPVFilter? {
+    guard let entry = value as? [String: Any], let name = entry["name"] as? String else { return nil }
+    return MPVFilter(name: name, label: entry["label"] as? String, params: entry["params"] as? [String: String])
   }
 
-  /// Remove the audio or video filter at the given index in the list of filters.
-  ///
-  /// Previously YINA removed filters using the mpv `af remove` and `vf remove` commands described in the
-  /// [Input Commands that are Possibly Subject to Change](https://mpv.io/manual/stable/#input-commands-that-are-possibly-subject-to-change)
-  /// section of the mpv manual. The behavior of the remove command is described in the [video-filters](https://mpv.io/manual/stable/#video-filters)
-  /// section of the manual under the entry for `--vf-remove-filter`.
-  ///
-  /// When searching for the filter to be deleted the remove command takes into consideration the order of filter parameters. The
-  /// expectation is that the application using the mpv client will provide the filter to the remove command in the same way it was
-  /// added. However YINA doe not always know how a filter was added. Filters can be added to mpv outside of YINA therefore it is not
-  /// possible for YINA to know how filters were added. YINA obtains the filter list from mpv using `mpv_get_property`. The
-  /// `mpv_node` tree returned for a filter list stores the filter parameters in a `MPV_FORMAT_NODE_MAP`. The key value pairs in a
-  /// `MPV_FORMAT_NODE_MAP` are in **random** order. As a result sometimes the order of filter parameters in the filter string
-  /// representation given by YINA to the mpv remove command would not match the order of parameters given when the filter was
-  /// added to mpv and the remove command would fail to remove the filter. This was reported in
-  /// [YINA issue #3620 Audio filters with same name cannot be removed](https://github.com/iina/iina/issues/3620).
-  ///
-  /// The issue of `mpv_get_property` returning filter parameters in random order even though the remove command is sensitive to
-  /// filter parameter order was raised with the mpv project in
-  /// [mpv issue #9841 mpv_get_property returns filter params in unordered map breaking remove](https://github.com/mpv-player/mpv/issues/9841)
-  /// The response from the mpv project confirmed that the parameters in a `MPV_FORMAT_NODE_MAP` **must** be considered to
-  /// be in random order even if they appear to be ordered. The recommended methods for removing filters is to use labels, which
-  /// YINA does for filters it creates or removing based on position in the filter list. This method supports removal based on the
-  /// position within the list of filters.
-  ///
-  /// The recommended implementation is to get the entire list of filters using `mpv_get_property`, remove the filter from the
-  /// `mpv_node` tree returned by that method and then set the list of filters using `mpv_set_property`. This is the approach
-  /// used by this method.
-  /// - Parameter name: The kind of filter identified by the mpv property name, `MPVProperty.af` or `MPVProperty.vf`.
-  /// - Parameter index: Index of the filter to be removed.
-  /// - Returns: `true` if the filter was successfully removed, `false` if the filter was not removed.
-  func removeFilter(_ name: String, _ index: Int) -> Bool {
-    Logger.ensure(name == MPVProperty.vf || name == MPVProperty.af, "removeFilter() does not support \(name)!")
-
-    // Get the current list of filters from mpv as a mpv_node tree.
-    var oldNode = mpv_node()
-    defer { mpv_free_node_contents(&oldNode) }
-    mpv_get_property(mpv, name, MPV_FORMAT_NODE, &oldNode)
-
-    let oldList = oldNode.u.list!.pointee
-
-    // If the user uses mpv's JSON-based IPC protocol to make changes to mpv's filters behind YINA's
-    // back then there is a very small window of vulnerability where the list of filters displayed
-    // by YINA may be stale and therefore the index to remove may be invalid. YINA listens for
-    // changes to mpv's filter properties and updates the filters displayed when changes occur, so
-    // it is unlikely in practice that this method will be called with an invalid index, but we will
-    // validate the index nonetheless to insure this code does not trigger a crash.
-    guard index < oldList.num else {
-      log("Found \(oldList.num) \(name) filters, index of filter to remove (\(index)) is invalid",
-          level: .error)
-      return false
-    }
-
-    // The documentation for mpv_node states:
-    // "If mpv writes this struct (e.g. via mpv_get_property()), you must not change the data."
-    // So the approach taken is to create new top level node objects as those need to be modified in
-    // order to remove the filter, and reuse the lower level node objects representing the filters.
-    // First we create a new node list that is one entry smaller than the current list of filters.
-    let newNum = oldList.num - 1
-    let newValues = UnsafeMutablePointer<mpv_node>.allocate(capacity: Int(newNum))
-    defer {
-      newValues.deinitialize(count: Int(newNum))
-      newValues.deallocate()
-    }
-    var newList = mpv_node_list()
-    newList.num = newNum
-    newList.values = newValues
-
-    // Make the new list of values point to the same values in the old list, skipping the entry to
-    // be removed.
-    var newValuesPtr = newValues
-    var oldValuesPtr = oldList.values!
-    for i in 0 ..< oldList.num {
-      if i != index {
-        newValuesPtr.pointee = oldValuesPtr.pointee
-        newValuesPtr = newValuesPtr.successor()
+  /// Keep mpv's encoded parameters intact when removing an unlabeled filter.
+  /// The owner queue serializes the read/modify/write against other owner operations.
+  func removeFilter(_ name: String, _ index: Int, expected: MPVFilter,
+                    forMedia identity: PlaybackTransport.Media, completion: @escaping (Bool) -> Void) {
+    guard (name == MPVProperty.vf || name == MPVProperty.af), index >= 0 else { completion(false); return }
+    whenReady { [weak self] ready in
+      guard let self, ready, !self.quitEnqueuePending else { completion(false); return }
+      self.initializationQueue.async { [self] in
+        let success = self.removeFilterOnOwner(name, index, expected: expected, forMedia: identity)
+        DispatchQueue.main.async { completion(success) }
       }
-      oldValuesPtr = oldValuesPtr.successor()
     }
-
-    // Add the new list to a new node.
-    let newListPtr = UnsafeMutablePointer<mpv_node_list>.allocate(capacity: 1)
-    defer {
-      newListPtr.deinitialize(count: 1)
-      newListPtr.deallocate()
-    }
-    newListPtr.pointee = newList
-    var newNode = mpv_node()
-    newNode.format = MPV_FORMAT_NODE_ARRAY
-    newNode.u.list = newListPtr
-
-    // Set the list of filters using the new node that leaves out the filter to be removed.
-    log("Set property: \(name)=<a mpv node>")
-    mpv_set_property(mpv, name, MPV_FORMAT_NODE, &newNode)
-    return true
   }
 
-  /** Set filter. only "af" or "vf" is supported for name */
-  func setFilters(_ name: String, filters: [MPVFilter]) {
-    Logger.ensure(name == MPVProperty.vf || name == MPVProperty.af, "setFilters() do not support \(name)!")
-    let cmd = name == MPVProperty.vf ? MPVCommand.vf : MPVCommand.af
+  private func removeFilterOnOwner(_ name: String, _ index: Int, expected: MPVFilter,
+                                   forMedia identity: PlaybackTransport.Media) -> Bool {
+    dispatchPrecondition(condition: .onQueue(initializationQueue))
+    guard !destructionRequested, engineMedia == identity, let mpv else { return false }
+    var original = mpv_node()
+    guard mpv_get_property(mpv, name, MPV_FORMAT_NODE, &original) >= 0 else { return false }
+    defer { mpv_free_node_contents(&original) }
+    guard original.format == MPV_FORMAT_NODE_ARRAY,
+          let list = original.u.list?.pointee, let values = list.values, index < Int(list.num),
+          let entry = try? MPVNode.parse(values[index]), Self.decodeFilter(entry) == expected else { return false }
 
-    let str = filters.map { $0.stringFormat }.joined(separator: ",")
-    command(cmd, args: ["set", str], checkError: false) { returnValue in
-      if returnValue < 0 {
-        Utility.showAlert("filter.incorrect")
-        // reload data in filter setting window
-        self.player.postNotification(.yinaVFChanged)
+    // Copy only the list. The nested nodes still borrow the original allocation.
+    var remaining = Array(UnsafeBufferPointer(start: values, count: Int(list.num)))
+    remaining.remove(at: index)
+    return remaining.withUnsafeMutableBufferPointer { buffer in
+      var replacement = mpv_node_list()
+      replacement.num = Int32(buffer.count)
+      replacement.values = buffer.baseAddress
+      return withUnsafeMutablePointer(to: &replacement) { list in
+        var node = mpv_node()
+        node.format = MPV_FORMAT_NODE_ARRAY
+        node.u.list = list
+        return mpv_set_property(mpv, name, MPV_FORMAT_NODE, &node) >= 0
       }
     }
   }
@@ -1272,14 +1324,14 @@ class MPVController: NSObject {
   /// started once and loops until the queue drains or the core shuts down.
   private var isReadingEvents = false
   private var engineMediaSerial: UInt64 = 0
-  private var engineMedia: PlaybackTransport.Media?
+  @Atomic private var engineMedia: PlaybackTransport.Media? = nil
 
   private func readEvents() {
     queue.async { [weak self] in
       guard let self, !self.isReadingEvents else { return }
       self.isReadingEvents = true
       defer { self.isReadingEvents = false }
-      while self.mpv != nil {
+      while self.mpv != nil && !self.destructionRequested {
         let event = mpv_wait_event(self.mpv, 0)!
         let eventId = event.pointee.event_id
         // Do not deal with mpv-event-none
@@ -1524,6 +1576,9 @@ class MPVController: NSObject {
     case MPVProperty.audioDeviceList:
       DispatchQueue.main.async { self.player.audioDeviceListChanged() }
 
+    case MPVProperty.audioDevice:
+      DispatchQueue.main.async { self.player.audioDeviceChanged() }
+
     case MPVProperty.videoParams:
       DispatchQueue.main.async { self.player.postNotification(.yinaVideoParamsChanged) }
 
@@ -1567,7 +1622,13 @@ class MPVController: NSObject {
       DispatchQueue.main.async { self.player.pauseChanged(paused, identity: identity) }
 
     case MPVProperty.chapter:
-      DispatchQueue.main.async { self.player.chapterChanged() }
+      guard let data = property.data else { break }
+      let chapter = Int(data.load(as: Int64.self))
+      let identity = engineMedia
+      DispatchQueue.main.async {
+        guard self.engineMedia == identity else { return }
+        self.player.chapterChanged(chapter)
+      }
 
     case MPVOption.PlaybackControl.speed:
       guard let speed = UnsafePointer<Double>(OpaquePointer(property.data))?.pointee else {
@@ -1577,18 +1638,12 @@ class MPVController: NSObject {
       DispatchQueue.main.async { self.player.speedChanged(speed) }
 
     case MPVOption.PlaybackControl.loopPlaylist, MPVOption.PlaybackControl.loopFile:
-      DispatchQueue.main.async { [self] in
-        let loopMode = player.getLoopMode()
-        switch loopMode {
-        case .file:
-          player.sendOSD(.fileLoop)
-        case .playlist:
-          player.sendOSD(.playlistLoop)
-        default:
-          player.sendOSD(.noLoop)
-        }
-        player.postNotification(.yinaLoopStatusChanged)
-      }
+      let value = property.data?.load(as: UnsafePointer<CChar>?.self).map { String(cString: $0) }
+      DispatchQueue.main.async { self.player.loopModesChanged(name, value: value) }
+
+    case MPVOption.PlaybackControl.abLoopA, MPVOption.PlaybackControl.abLoopB, MPVOption.PlaybackControl.abLoopCount:
+      let value = property.data?.load(as: UnsafePointer<CChar>?.self).map { String(cString: $0) }
+      DispatchQueue.main.async { self.player.abLoopPropertyChanged(name, value: value) }
 
     case MPVOption.Video.deinterlace:
       guard let data = UnsafePointer<Bool>(OpaquePointer(property.data))?.pointee else {
@@ -1778,8 +1833,8 @@ class MPVController: NSObject {
 
     // following properties may change before file loaded
 
-    case MPVProperty.playlistCount:
-      DispatchQueue.main.async { self.player.postNotification(.yinaPlaylistChanged) }
+    case MPVProperty.playlistCount, MPVProperty.playlist:
+      DispatchQueue.main.async { self.player.playlistChanged() }
 
     case MPVProperty.trackList:
       DispatchQueue.main.async { self.player.trackListChanged() }
@@ -1793,16 +1848,27 @@ class MPVController: NSObject {
       DispatchQueue.main.async { self.player.afChanged() }
 
     case MPVOption.Window.fullscreen:
-      DispatchQueue.main.async { self.player.fullscreenChanged() }
+      guard let data = property.data else { break }
+      let flag = data.load(as: Int32.self) != 0
+      DispatchQueue.main.async { self.player.fullscreenChanged(flag) }
 
     case MPVOption.Window.ontop:
-      DispatchQueue.main.async { self.player.ontopChanged() }
+      guard let data = property.data else { break }
+      let flag = data.load(as: Int32.self) != 0
+      DispatchQueue.main.async { self.player.ontopChanged(flag) }
 
     case MPVOption.Window.windowScale:
-      DispatchQueue.main.async { self.player.windowScaleChanged() }
+      guard let data = property.data else { break }
+      let scale = data.load(as: Double.self)
+      DispatchQueue.main.async { self.player.windowScaleChanged(scale) }
 
     case MPVProperty.mediaTitle:
-      DispatchQueue.main.async { self.player.mediaTitleChanged() }
+      let value = property.data?.load(as: UnsafePointer<CChar>?.self).map { String(cString: $0) }
+      let identity = engineMedia
+      DispatchQueue.main.async {
+        guard self.engineMedia == identity else { return }
+        self.player.mediaTitleChanged(value)
+      }
 
     case MPVProperty.idleActive:
       guard let idleActive = UnsafePointer<Bool>(OpaquePointer(property.data))?.pointee else {
@@ -2045,24 +2111,24 @@ class MPVController: NSObject {
       switch info.valueType {
       case .int:
         let value = Preference.integer(for: info.prefKey)
-        setInt(info.optionName, value)
+        setAsync(info.optionName, .integer(Int64(value)))
 
       case .float:
         let value = Preference.float(for: info.prefKey)
-        setDouble(info.optionName, Double(value))
+        setAsync(info.optionName, .double(Double(value)))
 
       case .bool:
         let value = Preference.bool(for: info.prefKey)
-        setFlag(info.optionName, value)
+        setAsync(info.optionName, .flag(value))
 
       case .string:
         if let value = Preference.string(for: info.prefKey) {
-          setString(info.optionName, value)
+          setAsync(info.optionName, .string(value))
         }
 
       case .color:
         if let value = Preference.string(for: info.prefKey) {
-          setString(info.optionName, value)
+          setAsync(info.optionName, .string(value))
         }
 
       case .other:
@@ -2071,7 +2137,7 @@ class MPVController: NSObject {
           return
         }
         if let value = tr(info.prefKey) {
-          setString(info.optionName, value)
+          setAsync(info.optionName, .string(value))
         }
       }
     }

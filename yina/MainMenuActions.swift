@@ -52,25 +52,24 @@ class MainMenuActionHandler: NSResponder, NSMenuItemValidation {
   }
 
   @objc func menuDeleteCurrentFile(_ sender: NSMenuItem) {
-    guard let url = player.info.currentURL, !player.info.isNetworkResource else { return }
-    do {
-      let index = player.mpv.getInt(MPVProperty.playlistPos)
-      player.playlistRemove(index)
-      try FileManager.default.trashItem(at: url, resultingItemURL: nil)
-    } catch let error {
-      Utility.showAlert("playlist.error_deleting", arguments: [error.localizedDescription])
-    }
+    deleteCurrentFile(permanently: false)
   }
 
-  // currently only being used for key command
+  // Currently only used for key commands.
   @objc func menuDeleteCurrentFileHard(_ sender: NSMenuItem) {
+    deleteCurrentFile(permanently: true)
+  }
+
+  private func deleteCurrentFile(permanently: Bool) {
     guard let url = player.info.currentURL, !player.info.isNetworkResource else { return }
-    do {
-      let index = player.mpv.getInt(MPVProperty.playlistPos)
-      player.playlistRemove(index)
-      try FileManager.default.removeItem(at: url)
-    } catch let error {
-      Utility.showAlert("playlist.error_deleting", arguments: [error.localizedDescription])
+    player.removeCurrentPlaylistEntry { success in
+      guard success else { return }
+      do {
+        if permanently { try FileManager.default.removeItem(at: url) }
+        else { try FileManager.default.trashItem(at: url, resultingItemURL: nil) }
+      } catch {
+        Utility.showAlert("playlist.error_deleting", arguments: [error.localizedDescription])
+      }
     }
   }
 
@@ -217,11 +216,11 @@ extension MainMenuActionHandler {
   }
 
   @objc func menuNextChapter(_ sender: NSMenuItem) {
-    player.mpv.command(.add, args: ["chapter", "1"], checkError: false)
+    player.mpv.performOrdered([.command(["add", "chapter", "1"])])
   }
 
   @objc func menuPreviousChapter(_ sender: NSMenuItem) {
-    player.mpv.command(.add, args: ["chapter", "-1"], checkError: false)
+    player.mpv.performOrdered([.command(["add", "chapter", "-1"])])
   }
 }
 
@@ -286,34 +285,11 @@ extension MainMenuActionHandler {
   }
 
   private func menuToggleFilterString(_ string: String, forType type: String) {
-    let isVideo = type == MPVProperty.vf
-    if let filter = MPVFilter(rawString: string) {
-      // Removing a filter based on its position within the filter list is the preferred way to do
-      // it as per discussion with the mpv project. Search the list of filters and find the index
-      // of the specified filter (if present).
-      if let index = player.mpv.getFilters(type).firstIndex(of: filter) {
-        // remove
-        if isVideo {
-          _ = player.removeVideoFilter(filter, index)
-        } else {
-          _ = player.removeAudioFilter(filter, index)
-        }
-      } else {
-        // add
-        if isVideo {
-          if !player.addVideoFilter(filter) {
-            Utility.showAlert("filter.incorrect")
-          }
-        } else {
-          if !player.addAudioFilter(filter) {
-            Utility.showAlert("filter.incorrect")
-          }
-        }
-      }
-    }
-    let vfWindow = AppDelegate.shared.vfWindow
-    if vfWindow.loaded {
-      vfWindow.reloadTable()
+    guard let filter = MPVFilter(rawString: string) else { return }
+    player.toggleFilter(filter, in: type) { success in
+      if !success { Utility.showAlert("filter.incorrect") }
+      let window = AppDelegate.shared.vfWindow
+      if window.loaded { window.reloadTable() }
     }
   }
 }
@@ -402,7 +378,7 @@ extension MainMenuActionHandler {
     }
     // FIXME: better refactor this part
     let amount = sender.tag > 0 ? 0.1 : -0.1
-    let currentScale = player.mpv.getDouble(MPVOption.Subtitles.subScale)
+    let currentScale = player.info.subScale
     let displayValue = currentScale >= 1 ? currentScale : -1/currentScale
     let truncated = round(displayValue * 100) / 100
     var newTruncated = truncated + amount
@@ -501,9 +477,9 @@ extension MainMenuActionHandler {
 
   @objc func menuCycleTrack(_ sender: NSMenuItem) {
     switch sender.tag {
-    case 0: player.mpv.command(.cycle, args: ["video"])
-    case 1: player.mpv.command(.cycle, args: ["audio"])
-    case 2: player.mpv.command(.cycle, args: ["sub"])
+    case 0: player.mpv.performOrdered([.command(["cycle", "video"])])
+    case 1: player.mpv.performOrdered([.command(["cycle", "audio"])])
+    case 2: player.mpv.performOrdered([.command(["cycle", "sub"])])
     default: break
     }
   }

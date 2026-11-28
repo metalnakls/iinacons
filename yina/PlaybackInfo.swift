@@ -163,6 +163,8 @@ class PlaybackInfo {
 
   var audioDelay: Double = 0
   var subDelay: Double = 0
+  var secondarySubDelay: Double = 0
+  var subScale: Double = Double(Preference.float(for: .subScale))
 
   // cache related
   var pausedForCache: Bool = false

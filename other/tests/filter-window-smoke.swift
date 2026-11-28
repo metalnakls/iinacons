@@ -9,7 +9,7 @@ final class FilterWindowController {
                         styleMask: [.titled], backing: .buffered, defer: false)
   var newFilterSheet: NSWindow { window! }
   init(_ type: String) { filterType = type }
-  func addFilter(_ filter: MPVFilter) -> Bool { true }
+  func addFilter(_ filter: MPVFilter, completion: @escaping (Bool) -> Void) { completion(true) }
 }
 enum MPVProperty { static let vf = "vf"; static let af = "af" }
 enum Logger {

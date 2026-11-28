@@ -141,27 +141,21 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     model.receive(snapshot)
   }
 
-  private func refreshDevices() {
+  private func refreshDevices(selecting device: String? = nil) {
     guard let player, player.info.state.active else { return }
     deviceRefreshGeneration &+= 1
     let generation = deviceRefreshGeneration
-    let url = player.info.currentURL
-    player.mpv.getPropertiesAsync([MPVProperty.audioDeviceList, MPVProperty.audioDevice]) { [weak self, weak player] values in
+    let applySnapshot = { [weak self, weak player] in
       guard let self, let player, self.player === player,
-            self.deviceRefreshGeneration == generation,
-            player.info.state.active, player.info.currentURL == url else { return }
-      let raw = values[MPVProperty.audioDeviceList] as? [[String: Any]] ?? []
-      let ignoredDriver = Preference.bool(for: .audioDriverEnableAVFoundation) ? "coreaudio" : "avfoundation"
-      self.audioDevices = raw.compactMap { device -> MPVAudioDevice? in
-        guard let name = device["name"] as? String,
-              let description = device["description"] as? String else { return nil }
-        return MPVAudioDevice(desc: description, name: name)
-      }.filter { $0.driver != ignoredDriver }.map {
+            self.deviceRefreshGeneration == generation, player.info.state.active else { return }
+      self.audioDevices = player.cachedAudioDevices.map {
         PlaybackSettingsAudioDevice(id: $0.name, title: $0.desc.isEmpty ? $0.name : $0.desc)
       }
-      self.audioDevice = values[MPVProperty.audioDevice] as? String ?? "auto"
+      self.audioDevice = player.cachedAudioDevice
       self.refresh()
     }
+    if let device { player.setAudioDevice(device, completion: applySnapshot) }
+    else { player.refreshAudioDeviceSnapshot(completion: applySnapshot) }
   }
 
   private func perform(_ action: PlaybackSettingsAction) {
@@ -203,10 +197,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     case .crop(let ratio):
       guard player.info.videoWidth != nil, player.info.videoHeight != nil else { return }
       player.setCrop(fromString: ratio)
-    case .audioDevice(let device):
-      deviceRefreshGeneration &+= 1
-      audioDevice = device
-      player.setAudioDevice(device)
+    case .audioDevice(let device): refreshDevices(selecting: device)
     case .subtitleDelay(let delay): player.setSubDelay(delay)
     case .onlineSubtitles:
       player.mainWindow.menuActionHandler.menuFindOnlineSub(.dummy)
