@@ -118,7 +118,6 @@
 		A10F517E0000000000000007 /* InspectorWindowViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10F517E0000000000000008 /* InspectorWindowViews.swift */; };
 		A10F517E0000000000000005 /* NewFilterSheetViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10F517E0000000000000006 /* NewFilterSheetViewController.swift */; };
 		A10F517E0000000000000003 /* FilterWindowViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10F517E0000000000000004 /* FilterWindowViews.swift */; };
-		A1B2C3D40000000000000003 /* DefaultPreferences.plist in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000004 /* DefaultPreferences.plist */; };
         A1B2C3D40000000000000001 /* AppEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000002 /* AppEnvironment.swift */; };
         A1B2C3D40000000000000003 /* DefaultPreferences.plist in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000004 /* DefaultPreferences.plist */; };
         A1B2C3D40000000000000005 /* ManagedDefaultsUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000006 /* ManagedDefaultsUpdater.swift */; };
@@ -606,7 +605,6 @@
 		A10F517E0000000000000008 /* InspectorWindowViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InspectorWindowViews.swift; sourceTree = "<group>"; };
 		A10F517E0000000000000006 /* NewFilterSheetViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewFilterSheetViewController.swift; sourceTree = "<group>"; };
 		A10F517E0000000000000004 /* FilterWindowViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterWindowViews.swift; sourceTree = "<group>"; };
-		A1B2C3D40000000000000004 /* DefaultPreferences.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = DefaultPreferences.plist; sourceTree = "<group>"; };
         A1B2C3D40000000000000002 /* AppEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppEnvironment.swift; sourceTree = "<group>"; };
         A1B2C3D40000000000000004 /* DefaultPreferences.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = DefaultPreferences.plist; sourceTree = "<group>"; };
         A1B2C3D40000000000000006 /* ManagedDefaultsUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManagedDefaultsUpdater.swift; sourceTree = "<group>"; };
@@ -1504,7 +1502,6 @@
 				845AC09D1E1AE6C10080B614 /* Base */,
 				84EC12871F504D2500137C1E /* Base */,
 				84F5D49B1E44E9A50060A838 /* Base */,
-				A1B2C3D40000000000000004 /* DefaultPreferences.plist */,
 				84FF846D1D2FF698001B318A /* deps */,
 				84A0BAA21D2FAE8200BC8DA1 /* Assets */,
 				84A0BAA71D2FAF9700BC8DA1 /* Controllers */,
