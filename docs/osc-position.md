@@ -13,3 +13,9 @@ area, and remain constrained to the available viewport.
 including equal image rectangles in different viewports, migration, portrait
 rotation, and small windows. Live fullscreen transition animation remains a
 separate runtime check; the supplied screenshots were historical references.
+
+The floating and docked transport rows are SwiftUI. `OSCTimelineState` receives
+the player snapshot; `OSCTimelineActions` sends seek, scrub and A–B interactions
+back through the existing player. Docked Force Touch speed controls retain AppKit's
+multilevel accelerator at the platform boundary. Quick Settings continues to
+use its existing host.

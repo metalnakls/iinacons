@@ -28,11 +28,12 @@ requires the macOS compositor. [Apple’s ImageRenderer documentation](https://d
 
 ## Timeline
 
-The played track retains the existing 45% HDR lift. AppKit draws the native
-slider thumb continuously, including while idle and during scrubbing. A press
-starts the scrub hold; release or cancellation ends it. A–B loop handles keep
-their own geometry. Run `python3 other/tests/timeline-style-smoke.py` to check
-the native thumb and tracking transitions.
+The played track retains the existing 45% HDR lift. The floating and docked OSCs use a
+native SwiftUI `Slider` with its thumb continuously visible. `OSCTimelineState`
+projects the player's position, chapter marks and A–B points; slider edits
+send seek and scrub-hold actions to `PlayerCore`. Pointer geometry feeds the
+existing time and thumbnail previews. The mini-player timeline retains `PlaySlider`. Run `python3 other/tests/osc-button-color-smoke.py` for the
+SwiftUI row and `python3 other/tests/timeline-style-smoke.py` for AppKit tracking.
 
 `python3 other/tests/playback-ui-hdr-smoke.py` checks actual AppKit colors in four
 appearances, extended-range values, alpha, SDR restoration, recycled-cell colors,

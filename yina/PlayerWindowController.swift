@@ -148,6 +148,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
   var volumeSlider: NSSlider!
   var muteButton: VolumeButton!
   var playButton: PlaybackButtonHost!
+  let oscTimeline = OSCTimelineState()
   var playSlider: PlaySlider!
   var rightLabel: DurationDisplayTextField!
   var leftLabel: DurationDisplayTextField!
@@ -426,6 +427,8 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
     playSlider.abLoopB.isHidden = b == 0
     playSlider.abLoopB.doubleValue = secondsToPercent(b)
     playSlider.needsDisplay = true
+    oscTimeline.loopA = a == 0 ? nil : secondsToPercent(a)
+    oscTimeline.loopB = b == 0 ? nil : secondsToPercent(b)
   }
 
   /// Returns the percent of the total duration of the video the given position in seconds represents.
@@ -728,9 +731,17 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
     }
     let frameRate = player.info.currentTrack(.video)?.demuxFps
     [leftLabel, rightLabel].forEach { $0.updateText(with: duration, given: pos, and: remaining, frameRate: frameRate) }
-    if andProgressBar && !playSlider.isTrackingPlaybackThumb {
-      let percentage = (pos.second / duration.second) * 100
+    let hasFrameRate = (frameRate ?? 0) > 0
+    if oscTimeline.hasFrameRate != hasFrameRate { oscTimeline.hasFrameRate = hasFrameRate }
+    if oscTimeline.elapsed != leftLabel.stringValue { oscTimeline.elapsed = leftLabel.stringValue }
+    if oscTimeline.remaining != rightLabel.stringValue { oscTimeline.remaining = rightLabel.stringValue }
+    let chapters = Preference.bool(for: .showChapterPos) && duration.second > 0
+      ? player.info.chapters.dropFirst().map { $0.time.second / duration.second }.filter { $0 > 0 && $0 < 1 } : []
+    if oscTimeline.chapters != chapters { oscTimeline.chapters = chapters }
+    if andProgressBar && !playSlider.isTrackingPlaybackThumb && !oscTimeline.editing {
+      let percentage = duration.second > 0 ? (pos.second / duration.second) * 100 : 0
       playSlider.doubleValue = percentage
+      oscTimeline.percent = min(max(percentage, 0), 100)
     }
   }
   

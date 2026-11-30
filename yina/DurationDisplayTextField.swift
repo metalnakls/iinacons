@@ -105,11 +105,12 @@ class DurationDisplayTextField: NSTextField {
   }
 
   @objc func setPrecision(_ sender: NSMenuItem) {
-    let precision = UInt(sender.tag)
-    DurationDisplayTextField.precision = precision
+    Self.setDisplayPrecision(UInt(sender.tag))
+  }
+
+  static func setDisplayPrecision(_ precision: UInt) {
+    Self.precision = precision
     Preference.set(Int(precision), for: .timeDisplayPrecision)
-    PlayerCore.playerCores.forEach { core in
-      core.refreshSyncUITimer()
-    }
+    PlayerCore.playerCores.forEach { $0.refreshSyncUITimer() }
   }
 }

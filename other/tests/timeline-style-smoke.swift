@@ -37,6 +37,10 @@ final class PlayerWindowController: NSWindowController { let player = PlayerCore
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 60),
                           styleMask: [.borderless], backing: .buffered, defer: false)
     let controller = PlayerWindowController(window: window)
+    let unlaid = PlaySlider(frame: .zero)
+    unlaid.setQuickTimeStyle(true)
+    precondition(unlaid.sliderCell.knobRect(flipped: unlaid.isFlipped).size.height > 0,
+                 "The SwiftUI timeline must obtain a native knob height before window layout")
     let slider = PlaySlider(frame: NSRect(x: 8, y: 10, width: 200, height: 26))
     window.contentView!.addSubview(slider)
     window.appearance = NSAppearance(named: .darkAqua)
@@ -56,6 +60,8 @@ final class PlayerWindowController: NSWindowController { let player = PlayerCore
     }
     for floating in [true, false] {
       slider.setQuickTimeStyle(floating)
+      precondition(slider.sliderCell.knobRect(flipped: slider.isFlipped).size.width > 0 && slider.sliderCell.knobRect(flipped: slider.isFlipped).size.height > 0,
+                   "Native knob size must be available for the SwiftUI timeline")
       for headroom: CGFloat in [1, 4] {
         slider.extendedDynamicRangeHeadroom = headroom
         slider.doubleValue = 35

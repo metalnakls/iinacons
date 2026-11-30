@@ -7,6 +7,7 @@
 //
 
 import Cocoa
+import SwiftUI
 import Mustache
 import WebKit
 
@@ -43,7 +44,6 @@ struct PiPEntryPlan {
 class MainWindowController: PlayerWindowController {
   private enum DockedOSCLayout {
     static let playSliderInset: CGFloat = 6
-    static let transportSpacing: CGFloat = 16
   }
 
   /// Build the window in code. The nib previously supplied only the window and the PiP overlay,
@@ -114,6 +114,9 @@ class MainWindowController: PlayerWindowController {
   var oscPlayControlView: NSStackView!
   var oscPlayControlMiddleView: NSStackView!
   private var oscTransportView: NSStackView!
+  private var floatingOSCTransport: NSHostingView<FloatingOSCTransport>?
+  private var dockedOSCTransport: NSHostingView<DockedOSCTransport>?
+  private let dockedOSCState = OSCDockedState(volumeRange: PlayerCore.minimumVolume...PlayerCore.maximumVolume)
   var leftArrowButton: NSButton!
   var rightArrowButton: NSButton!
   var oscSpeedLabelLeftContainer: NSView!
@@ -364,6 +367,7 @@ class MainWindowController: PlayerWindowController {
     case PK.showChapterPos.rawValue:
       if let newValue = change[.newKey] as? Bool {
         playSlider.drawChapters = newValue
+        updatePlayTime(withDuration: true, andProgressBar: false)
       }
     case PK.verticalScrollAction.rawValue:
       if let newValue = change[.newKey] as? Int {
@@ -403,6 +407,7 @@ class MainWindowController: PlayerWindowController {
     case PK.showOSCVolumeControls.rawValue:
       if let newValue = change[.newKey] as? Bool {
         oscVolumeView.isHidden = !newValue
+        dockedOSCState.showsVolume = newValue
       }
     case PK.alwaysShowOnTopIcon.rawValue:
       titleBarView.updateOnTopIcon()
@@ -428,6 +433,7 @@ class MainWindowController: PlayerWindowController {
         if let btn = buttons.first(where: { $0.tag == Preference.ToolBarButton.liveText.rawValue }) {
           btn.image = newValue ? Preference.ToolBarButton.liveText.alternateImage() : Preference.ToolBarButton.liveText.image()
         }
+        syncDockedToolbar()
         if newValue {
           liveText.requestAnalysis()
         } else {
@@ -501,7 +507,6 @@ class MainWindowController: PlayerWindowController {
   }()
 
   private var oscSliderLabelConstraints: [NSLayoutConstraint] = []
-  private var floatingTimelineConstraints: [NSLayoutConstraint] = []
   private var dockedTimeWidths: [NSLayoutConstraint] = []
   private var timeLabelHugging: [NSLayoutConstraint.Priority] = []
 
@@ -730,14 +735,6 @@ class MainWindowController: PlayerWindowController {
       rightLabel.leadingAnchor.constraint(equalTo: playSlider.trailingAnchor, constant: 2)
     ]
     NSLayoutConstraint.activate(oscSliderLabelConstraints)
-    floatingTimelineConstraints = [
-      leftLabel.leadingAnchor.constraint(equalTo: oscSliderView.leadingAnchor),
-      leftLabel.trailingAnchor.anchorWithOffset(to: playSlider.leadingAnchor)
-        .constraint(equalTo: oscFloatingView.horizontalContentMargin),
-      playSlider.trailingAnchor.anchorWithOffset(to: rightLabel.leadingAnchor)
-        .constraint(equalTo: oscFloatingView.horizontalContentMargin),
-      rightLabel.trailingAnchor.constraint(equalTo: oscSliderView.trailingAnchor)
-    ]
     oscPlaySliderTopConstraint = playSlider.topAnchor.constraint(equalTo: oscSliderView.topAnchor,
                                                                  constant: DockedOSCLayout.playSliderInset)
     oscPlaySliderBottomConstraint = oscSliderView.bottomAnchor.constraint(equalTo: playSlider.bottomAnchor,
@@ -799,6 +796,7 @@ class MainWindowController: PlayerWindowController {
     oscPlayControlView.userInterfaceLayoutDirection = .leftToRight
     setupOnScreenController(withPosition: oscPosition, forced: true)
     oscVolumeView.isHidden = !Preference.bool(for: .showOSCVolumeControls)
+    dockedOSCState.showsVolume = Preference.bool(for: .showOSCVolumeControls)
     let buttons = (Preference.array(for: .controlBarToolbarButtons) as? [Int] ?? []).compactMap(Preference.ToolBarButton.init(rawValue:))
     updateArrowButtons()
     setupOSCToolbarButtons(buttons)
@@ -1074,6 +1072,7 @@ class MainWindowController: PlayerWindowController {
       button.action = #selector(self.toolBarButtonAction(_:))
       oscToolbarView.addView(button, in: .trailing)
     }
+    syncDockedToolbar()
     updateOSCExtendedDynamicRange(force: true)
 
 //    let menuButton = NSButton()
@@ -1083,6 +1082,13 @@ class MainWindowController: PlayerWindowController {
 //    menuButton.refusesFirstResponder = true
 //    menuButton.size(width: Preference.ToolBarButton.frameSize, height: Preference.ToolBarButton.frameSize)
 //    oscToolbarView.addView(menuButton, in: .trailing)
+  }
+
+  private func syncDockedToolbar() {
+    dockedOSCState.toolbar = oscToolbarView.arrangedSubviews.compactMap { view in
+      guard let button = view as? NSButton, let image = button.image else { return nil }
+      return OSCToolbarItem(id: button.tag, image: image, label: button.toolTip ?? "")
+    }
   }
 
   func updateOSCExtendedDynamicRange(force: Bool = false) {
@@ -1114,6 +1120,9 @@ class MainWindowController: PlayerWindowController {
       $0.view.setContentExtendedDynamicRange(enabled, headroom: headroom)
     }
     playButton.rootView.headroom = headroom
+    floatingOSCTransport?.rootView.playback.headroom = headroom
+    dockedOSCTransport?.rootView.playback.headroom = headroom
+    oscTimeline.headroom = enabled ? headroom : 1
     let primaryColor = PlaybackControlStyle.foreground(headroom: headroom)
     let secondaryColor = OSCExtendedDynamicRange.color(.secondaryLabelColor, headroom: headroom)
     [leftArrowButton, rightArrowButton].forEach {
@@ -1148,6 +1157,7 @@ class MainWindowController: PlayerWindowController {
     }
 
     let enable = (notification.userInfo?["enable"] as? Bool ?? false)
+    defer { syncDockedToolbar() }
     switch notification.name {
     case .yinaPIPStatusChanged:
       highlight(.pip, enable)
@@ -1223,7 +1233,7 @@ class MainWindowController: PlayerWindowController {
     oscBottomView.updateVerticalConstraint(isDisplaying: newPosition == .bottom)
 
     oscPosition = newPosition
-    oscPlayControlMiddleView.spacing = isFloating ? 4 : DockedOSCLayout.transportSpacing
+    oscPlayControlMiddleView.spacing = isFloating ? 4 : OSCDesignMetrics.dockedTransportSpacing
     configureTransportHierarchy(isFloating)
 
     // add fragment views
@@ -1241,28 +1251,14 @@ class MainWindowController: PlayerWindowController {
       currentControlBar = nil
       oscPlayControlView.setVisibilityPriority(.notVisible, for: oscSpeedLabelLeftContainer)
       oscPlayControlView.setVisibilityPriority(.notVisible, for: oscSpeedLabelRightContainer)
-      oscTopMainView.addView(oscVolumeView, in: .trailing)
-      oscTopMainView.addView(oscToolbarView, in: .trailing)
-      oscTopMainView.addView(oscPlayControlView, in: .leading)
-      oscTopMainView.addView(oscSliderView, in: .leading)
-      oscTopMainView.setClippingResistancePriority(.defaultLow, for: .horizontal)
-      oscTopMainView.setVisibilityPriority(.mustHold, for: oscSliderView)
-      oscTopMainView.setVisibilityPriority(.detachEarly, for: oscVolumeView)
-      oscTopMainView.setVisibilityPriority(.detachEarlier, for: oscToolbarView)
+      attachDockedOSC(to: oscTopMainView)
     case .bottom:
       oscBottomView.isHidden = false
       let oscBottomMainView = oscBottomView.oscView!
       currentControlBar = oscBottomView
       oscPlayControlView.setVisibilityPriority(.notVisible, for: oscSpeedLabelLeftContainer)
       oscPlayControlView.setVisibilityPriority(.notVisible, for: oscSpeedLabelRightContainer)
-      oscBottomMainView.addView(oscVolumeView, in: .trailing)
-      oscBottomMainView.addView(oscToolbarView, in: .trailing)
-      oscBottomMainView.addView(oscPlayControlView, in: .leading)
-      oscBottomMainView.addView(oscSliderView, in: .leading)
-      oscBottomMainView.setClippingResistancePriority(.defaultLow, for: .horizontal)
-      oscBottomMainView.setVisibilityPriority(.mustHold, for: oscSliderView)
-      oscBottomMainView.setVisibilityPriority(.detachEarly, for: oscVolumeView)
-      oscBottomMainView.setVisibilityPriority(.detachEarlier, for: oscToolbarView)
+      attachDockedOSC(to: oscBottomMainView)
     }
 
     configureQuickTimeOSC(isFloating)
@@ -1272,34 +1268,117 @@ class MainWindowController: PlayerWindowController {
     showUI()
   }
 
+  private func makeOSCTimelineActions() -> OSCTimelineActions {
+    return OSCTimelineActions(
+        seek: { [weak self] value in
+          guard let self, self.player.info.state.active, self.player.info.state != .loading else { return }
+          self.player.seek(percent: value, forceExact: !self.followGlobalSeekTypeWhenAdjustSlider)
+          if self.swiftUITimelineFrameInWindow != nil { self.updateTimePreview(value / 100) }
+        },
+        editingChanged: { [weak self] editing in
+          guard let self else { return }
+          self.oscTimeline.editing = editing
+          if editing { self.liveText.clearAnalysis(); self.thumbnailPeekView.isHidden = true }
+          self.player.setScrubbing(.slider, active: editing)
+        },
+        toggleTime: { [weak self] in
+          Preference.set(!Preference.bool(for: .showRemainingTime), for: .showRemainingTime)
+          self?.updatePlayTime(withDuration: true, andProgressBar: false)
+        },
+        moveLoop: { [weak self] isA, percent in
+          guard let self else { return }
+          let seconds = self.percentToSeconds(percent)
+          if isA { self.oscTimeline.loopA = percent; self.player.abLoopA = seconds }
+          else { self.oscTimeline.loopB = percent; self.player.abLoopB = seconds }
+          self.player.sendOSD(.abLoopUpdate(isA ? .aSet : .bSet, VideoTime(seconds).stringRepresentation))
+        },
+        hover: { [weak self] point, frame in self?.swiftUITimelineHover(point, frame: frame) },
+        setPrecision: { DurationDisplayTextField.setDisplayPrecision($0) })
+  }
+
+  private func makeFloatingOSCTransport() -> NSHostingView<FloatingOSCTransport> {
+    NSHostingView(rootView: FloatingOSCTransport(playback: playButton.rootView,
+                                                 timeline: oscTimeline, actions: makeOSCTimelineActions()))
+  }
+
+  private func makeDockedOSCTransport() -> NSHostingView<DockedOSCTransport> {
+    NSHostingView(rootView: DockedOSCTransport(
+      playback: playButton.rootView, timeline: oscTimeline, timelineActions: makeOSCTimelineActions(),
+      state: dockedOSCState, leftPressureButton: leftArrowButton, rightPressureButton: rightArrowButton,
+      arrow: { [weak self] in self?.arrowButtonAction(left: $0) },
+      toolbarAction: { [weak self] raw in
+        guard let self, let type = Preference.ToolBarButton(rawValue: raw), let anchor = self.dockedOSCTransport else { return }
+        self.performToolbarButtonAction(type, anchor: anchor)
+      },
+      toggleMute: { [weak self] in
+        guard let self else { return }
+        self.player.toggleMute()
+        self.player.sendOSD(self.player.info.isMuted ? .mute : .unMute)
+      },
+      setVolume: { [weak self] value in
+        guard let self else { return }
+        self.volumeSlider.doubleValue = value
+        self.volumeSliderChanges(self.volumeSlider)
+        self.dockedOSCState.volume = self.volumeSlider.doubleValue
+      },
+      volumeHover: { [weak self] in self?.dockedVolumeHover($0) }))
+  }
+
   private func configureTransportHierarchy(_ isFloating: Bool) {
     if isFloating {
-      if playButton.superview !== oscTransportView {
-        oscPlayControlMiddleView.removeArrangedSubview(playButton)
-        playButton.removeFromSuperview()
-        oscTransportView.addArrangedSubview(playButton)
-      }
-      if oscSliderView.superview !== oscTransportView {
-        oscSliderView.removeFromSuperview()
-        oscTransportView.addArrangedSubview(oscSliderView)
-      }
-      oscTransportView.spacing = OSCDesignMetrics.floatingHorizontalInset
-      oscTransportView.setVisibilityPriority(.mustHold, for: playButton)
-      oscTransportView.setVisibilityPriority(.mustHold, for: oscSliderView)
+      oscPlayControlMiddleView.removeArrangedSubview(playButton)
+      playButton.removeFromSuperview()
+      oscSliderView.removeFromSuperview()
+      let host = makeFloatingOSCTransport()
+      host.translatesAutoresizingMaskIntoConstraints = false
+      host.sizingOptions = [.intrinsicContentSize]
+      floatingOSCTransport = host
+      oscTransportView.addArrangedSubview(host)
+      oscTransportView.setVisibilityPriority(.mustHold, for: host)
     } else {
-      if playButton.superview === oscTransportView {
-        oscTransportView.removeArrangedSubview(playButton)
+      if let host = floatingOSCTransport {
+        oscTransportView.removeArrangedSubview(host)
+        host.removeFromSuperview()
+        oscSliderView.removeFromSuperview()
+        floatingOSCTransport = nil
+        swiftUITimelineFrameInWindow = nil
+        if oscTimeline.editing { oscTimeline.editing = false; player.setScrubbing(.slider, active: false) }
+      }
+      if playButton.superview !== oscPlayControlMiddleView {
         playButton.removeFromSuperview()
         oscPlayControlMiddleView.insertArrangedSubview(playButton, at: 1)
-      }
-      if oscSliderView.superview === oscTransportView {
-        oscTransportView.removeArrangedSubview(oscSliderView)
-        oscSliderView.removeFromSuperview()
       }
     }
   }
 
+  private func attachDockedOSC(to stack: NSStackView) {
+    let controls: [NSView] = [leftArrowButton, playButton, rightArrowButton]
+    controls.forEach {
+      oscPlayControlMiddleView.removeArrangedSubview($0)
+      $0.removeFromSuperview()
+    }
+    let host = makeDockedOSCTransport()
+    host.translatesAutoresizingMaskIntoConstraints = false
+    host.sizingOptions = [.intrinsicContentSize]
+    dockedOSCTransport = host
+    stack.addView(host, in: .leading)
+    stack.setVisibilityPriority(.mustHold, for: host)
+  }
+
   private func resetTransportHierarchyForLayoutChange() {
+    if let host = dockedOSCTransport {
+      if let stack = host.superview as? NSStackView { stack.removeArrangedSubview(host) }
+      host.removeFromSuperview()
+      dockedOSCTransport = nil
+      dockedVolumeFrameInWindow = nil
+      swiftUITimelineFrameInWindow = nil
+      let controls: [NSView] = [leftArrowButton, playButton, rightArrowButton]
+      controls.forEach { $0.removeFromSuperview() }
+      controls.enumerated().forEach { index, view in
+        if !oscPlayControlMiddleView.arrangedSubviews.contains(view) { oscPlayControlMiddleView.insertArrangedSubview(view, at: index) }
+      }
+      if oscTimeline.editing { oscTimeline.editing = false; player.setScrubbing(.slider, active: false) }
+    }
     configureTransportHierarchy(false)
     [oscSliderView, oscTransportView, oscPlayControlView].forEach {
       if let stackView = $0!.superview as? NSStackView {
@@ -1321,9 +1400,10 @@ class MainWindowController: PlayerWindowController {
     (leftArrowButton as? OSCButton)?.setQuickTimeStyle(enabled)
     (rightArrowButton as? OSCButton)?.setQuickTimeStyle(enabled)
     playSlider.setQuickTimeStyle(enabled)
-    NSLayoutConstraint.deactivate(enabled ? oscSliderLabelConstraints : floatingTimelineConstraints)
+    oscTimeline.knobSize = playSlider.sliderCell.knobRect(flipped: playSlider.isFlipped).size
+    if enabled { NSLayoutConstraint.deactivate(oscSliderLabelConstraints) }
     NSLayoutConstraint.deactivate(dockedTimeWidths)
-    NSLayoutConstraint.activate(enabled ? floatingTimelineConstraints : oscSliderLabelConstraints)
+    if !enabled { NSLayoutConstraint.activate(oscSliderLabelConstraints) }
     if !enabled { NSLayoutConstraint.activate(dockedTimeWidths) }
     for (index, label) in [leftLabel, rightLabel].enumerated() {
       label!.setContentHuggingPriority(enabled ? .required : timeLabelHugging[index], for: .horizontal)
@@ -1549,9 +1629,10 @@ class MainWindowController: PlayerWindowController {
         phase=None **momentumPhase=Began/Changed**
      */
     isMomentumScrollingAllowed = event.phase.contains(.ended) || isMouseInWindow // previous
-    if event.inAnyOf([oscSliderView]) && playSlider.isEnabled {
+    let overTimeline = swiftUITimelineFrameInWindow?.contains(event.locationInWindow) ?? false
+    if overTimeline && playSlider.isEnabled {
       seekOverride = true
-    } else if event.inAnyOf([oscVolumeView]) && volumeSlider.isEnabled {
+    } else if (dockedVolumeFrameInWindow?.contains(event.locationInWindow) ?? false) && volumeSlider.isEnabled {
       volumeOverride = true
     } else {
       guard !event.inAnyOf([currentControlBar]) else { return }
@@ -2871,6 +2952,9 @@ class MainWindowController: PlayerWindowController {
       leftArrowButton.image = #imageLiteral(resourceName: "speedl")
       rightArrowButton.image = #imageLiteral(resourceName: "speed")
     }
+    dockedOSCState.leftImage = leftArrowButton.image
+    dockedOSCState.rightImage = rightArrowButton.image
+    dockedOSCState.usesPressure = arrowBtnFunction == .speed
     if arrowBtnFunction == .speed {
       leftArrowButton.setButtonType(.multiLevelAccelerator)
       rightArrowButton.setButtonType(.multiLevelAccelerator)
@@ -2883,6 +2967,8 @@ class MainWindowController: PlayerWindowController {
   override func updateVolume() {
     guard loaded else { return }
     super.updateVolume()
+    dockedOSCState.volume = min(max(player.info.volume, dockedOSCState.volumeRange.lowerBound), dockedOSCState.volumeRange.upperBound)
+    dockedOSCState.muted = player.info.isMuted
   }
 
   // MARK: - IBActions
@@ -3045,6 +3131,10 @@ class MainWindowController: PlayerWindowController {
 
   @objc func toolBarButtonAction(_ sender: NSButton) {
     guard let buttonType = Preference.ToolBarButton(rawValue: sender.tag) else { return }
+    performToolbarButtonAction(buttonType, anchor: sender)
+  }
+
+  private func performToolbarButtonAction(_ buttonType: Preference.ToolBarButton, anchor: NSView) {
     switch buttonType {
     case .fullScreen:
       toggleWindowFullScreen()
@@ -3057,7 +3147,7 @@ class MainWindowController: PlayerWindowController {
     case .settings:
       sidebars.show(sidebar: .settings)
     case .subTrack:
-      showSubChooseMenu(forView: sender, showLoadedSubs: true)
+      showSubChooseMenu(forView: anchor, showLoadedSubs: true)
     case .screenshot:
       player.screenshot()
     case .plugins:
@@ -3084,6 +3174,39 @@ class MainWindowController: PlayerWindowController {
 
   // MARK: - Time Preveiew & Thumbnail
 
+  private var swiftUITimelineFrameInWindow: NSRect?
+  private var dockedVolumeFrameInWindow: NSRect?
+
+  private func dockedVolumeHover(_ frame: CGRect?) {
+    guard let host = dockedOSCTransport, let frame else { dockedVolumeFrameInWindow = nil; return }
+    let local = NSRect(x: frame.minX, y: host.isFlipped ? frame.minY : host.bounds.height - frame.maxY,
+                       width: frame.width, height: frame.height)
+    dockedVolumeFrameInWindow = host.convert(local, to: nil)
+  }
+
+  private func swiftUITimelineHover(_ point: CGPoint?, frame: CGRect) {
+    guard let host: NSView = oscPosition == .floating ? floatingOSCTransport : dockedOSCTransport else { return }
+    let local = NSRect(x: frame.minX, y: host.isFlipped ? frame.minY : host.bounds.height - frame.maxY,
+                       width: frame.width, height: frame.height)
+    let windowFrame = host.convert(local, to: nil)
+    swiftUITimelineFrameInWindow = windowFrame
+    guard let point else {
+      isMouseInSlider = false
+      thumbnailPeekView.isHidden = true
+      timePreviewView.isHidden = true
+      return
+    }
+    isMouseInSlider = true
+    let localPoint = NSPoint(x: local.minX + point.x,
+                             y: host.isFlipped ? local.minY + point.y : local.maxY - point.y)
+    updateTimePreviewAndThumbnail(host.convert(localPoint, to: nil))
+  }
+
+  private var timelineFrameInWindow: NSRect {
+    if let frame = swiftUITimelineFrameInWindow { return frame }
+    return playSlider.convert(playSlider.bounds, to: nil)
+  }
+
   /** Display time label when mouse over slider */
   private func updateTimePreviewAndThumbnail(_ posInWindow: NSPoint) {
     guard let duration = player.info.videoDuration else {
@@ -3092,16 +3215,23 @@ class MainWindowController: PlayerWindowController {
       return
     }
 
-    let mouseXPos = playSlider.convert(posInWindow, from: nil).x
-    let bar = playSlider.sliderCell.barRect(flipped: playSlider.isFlipped)
-    let knob = playSlider.sliderCell.knobRect(flipped: playSlider.isFlipped)
-    let travel = max(1, bar.width - knob.width)
-    let percentage = Double((mouseXPos - bar.minX - knob.width / 2) / travel).clamped(to: 0...1)
+    let sliderFrameInWindow = timelineFrameInWindow
+    let percentage: Double
+    if swiftUITimelineFrameInWindow != nil {
+      let knobWidth = oscTimeline.knobSize.width
+      percentage = OSCTimelineGeometry.percent(at: posInWindow.x - sliderFrameInWindow.minX,
+                                               width: sliderFrameInWindow.width, knobWidth: knobWidth)
+    } else {
+      let mouseXPos = playSlider.convert(posInWindow, from: nil).x
+      let bar = playSlider.sliderCell.barRect(flipped: playSlider.isFlipped)
+      let knob = playSlider.sliderCell.knobRect(flipped: playSlider.isFlipped)
+      let travel = max(1, bar.width - knob.width)
+      percentage = Double((mouseXPos - bar.minX - knob.width / 2) / travel).clamped(to: 0...1)
+    }
 
     timePreviewView.isHidden = false
     let previewTime = duration * percentage
     updateTimePreview(percentage)
-    let sliderFrameInWindow = playSlider.convert(playSlider.bounds, to: nil)
 
 #if IINA_ENABLE_METAL_RENDERER
     let canPreview = Preference.bool(for: .enableThumbnailPreview) && !player.info.isNetworkResource
@@ -3147,14 +3277,14 @@ class MainWindowController: PlayerWindowController {
     timePreviewView.layoutSubtreeIfNeeded()
     let previewSize = timePreviewView.fittingSize
 
-    let sliderFrame = playSlider.convert(playSlider.bounds, to: nil)
+    let sliderFrame = timelineFrameInWindow
     let timeLabelYPos: CGFloat
     if oscPosition == .floating {
       timeLabelYPos = sliderFrame.minY - previewSize.height - 5
     } else if oscPosition == .top {
       timeLabelYPos = sliderFrame.origin.y - previewSize.height - 5
     } else {
-      timeLabelYPos = sliderFrame.origin.y + playSlider.frame.height + 5
+      timeLabelYPos = sliderFrame.maxY + 5
     }
     let targetFrame = NSRect(
       x: round(sliderFrame.origin.x + sliderFrame.size.width * percentage - previewSize.width / 2),

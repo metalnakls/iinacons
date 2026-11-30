@@ -10,6 +10,8 @@ controller_source = (ROOT / "yina/MainWindowController.swift").read_text()
 osc_source = (ROOT / "yina/OSCFloatingView.swift").read_text()
 stack_source = (ROOT / "yina/TimeLabelOverflowedStackView.swift").read_text()
 metrics_source = (ROOT / "yina/OSCBottomView.swift").read_text()
+floating_source = (ROOT / "yina/FloatingOSCTransport.swift").read_text()
+floating_swiftui = floating_source[floating_source.index("enum OSCTimelineGeometry"):].replace("@Observable final class", "final class")
 
 
 def extract_method(text: str, signature: str) -> str:
@@ -29,6 +31,7 @@ def extract_method(text: str, signature: str) -> str:
 transport_method = extract_method(controller_source, "private func configureTransportHierarchy")
 reset_method = extract_method(controller_source, "private func resetTransportHierarchyForLayoutChange")
 attach_method = extract_method(controller_source, "private func attachTransportToFloatingView")
+docked_method = extract_method(controller_source, "private func attachDockedOSC")
 content_start = osc_source.index("private final class OSCFloatingContentView")
 content_end = osc_source.index("private final class OSCFloatingDragSurface", content_start)
 content_source = osc_source[content_start:content_end]
@@ -45,7 +48,18 @@ import SwiftUI
 
 @@HOSTED_CONTENT@@
 
-final class ProbeHost: NSHostingView<EmptyView> {
+struct PlaybackButton: View {
+  var body: some View { Button("Play", action: {}).frame(width: 24, height: 24) }
+}
+enum PlaybackControlStyle {
+  static let oscButtonSide: CGFloat = 24
+  enum Timeline { static func playedColor(base: NSColor, headroom: CGFloat) -> NSColor { base } }
+  static func foreground(headroom: CGFloat) -> NSColor { .white }
+}
+extension NSColor { static var mainSliderLoopKnob: NSColor { .systemGray } }
+@@FLOATING_SWIFTUI@@
+
+final class ProbeHost: NSHostingView<PlaybackButton> {
   var mouseDownCount = 0
   override func mouseDown(with event: NSEvent) { mouseDownCount += 1 }
 }
@@ -64,18 +78,41 @@ final class ProbeTimeLabel: NSTextField {
   override func mouseDown(with event: NSEvent) { mouseDownCount += 1 }
 }
 
-enum OSCDesignMetrics { static let floatingHorizontalInset: CGFloat = @@FLOATING_INSET@@ }
+enum OSCDesignMetrics { static let floatingHorizontalInset: CGFloat = @@FLOATING_INSET@@; static let dockedTransportSpacing: CGFloat = 16 }
 @@STACK_CLASS@@
 
 final class TransportHarness {
   let leftArrowButton = ProbeButton(frame: .zero)
-  let playButton = ProbeHost(rootView: EmptyView())
+  let playButton = ProbeHost(rootView: PlaybackButton())
   let rightArrowButton = ProbeButton(frame: .zero)
   let leftLabel = ProbeTimeLabel(frame: .zero)
   let playSlider = ProbeSlider(frame: .zero)
   let rightLabel = ProbeTimeLabel(frame: .zero)
   let oscPlayControlMiddleView: NSStackView
   let oscTransportView: NSStackView! = NSStackView()
+  var floatingOSCTransport: NSHostingView<FloatingOSCTransport>?
+  let oscTimeline = OSCTimelineState()
+  var swiftUITimelineFrameInWindow: NSRect?
+  var dockedVolumeFrameInWindow: NSRect?
+  var dockedOSCTransport: NSHostingView<DockedOSCTransport>?
+  final class Player {
+    enum Hold { case slider }
+    var releases = 0
+    func setScrubbing(_ hold: Hold, active: Bool) { if !active { releases += 1 } }
+  }
+  let player = Player()
+  let dockedOSCState = OSCDockedState(volumeRange: 100...400)
+  func makeDockedOSCTransport() -> NSHostingView<DockedOSCTransport> {
+    NSHostingView(rootView: DockedOSCTransport(playback: PlaybackButton(), timeline: oscTimeline,
+      timelineActions: OSCTimelineActions(seek: { _ in }, editingChanged: { _ in }, toggleTime: {}, moveLoop: { _, _ in }, hover: { _, _ in }, setPrecision: { _ in }),
+      state: dockedOSCState, leftPressureButton: leftArrowButton, rightPressureButton: rightArrowButton,
+      arrow: { _ in }, toolbarAction: { _ in }, toggleMute: {}, setVolume: { _ in }, volumeHover: { _ in }))
+  }
+  func makeFloatingOSCTransport() -> NSHostingView<FloatingOSCTransport> {
+    oscTimeline.knobSize = NSSize(width: 16, height: 16)
+    return NSHostingView(rootView: FloatingOSCTransport(playback: PlaybackButton(), timeline: oscTimeline, actions: OSCTimelineActions(
+      seek: { _ in }, editingChanged: { _ in }, toggleTime: {}, moveLoop: { _, _ in }, hover: { _, _ in }, setPrecision: { _ in })))
+  }
   let oscSliderView: NSView! = NSView()
   let oscPlayControlView: NSView! = NSView()
   let floatingHost = TimeLabelOverflowedStackView()
@@ -127,6 +164,8 @@ final class TransportHarness {
 @@TRANSPORT_METHOD@@
 @@RESET_METHOD@@
 @@ATTACH_METHOD@@
+@@DOCKED_METHOD@@
+  func attachDockedTransport() { attachDockedOSC(to: dockHost) }
   func switchTransport(_ isFloating: Bool) {
     configureTransportHierarchy(isFloating)
   }
@@ -187,6 +226,8 @@ NSLayoutConstraint.activate([
 ])
 
 let transport = TransportHarness()
+transport.dockHost.frame = NSRect(x: 0, y: 170, width: 850, height: 48)
+root.addSubview(transport.dockHost)
 transport.oscPlayControlMiddleView.spacing = 4
 transport.resetForLayoutChange()
 transport.switchTransport(true)
@@ -194,11 +235,8 @@ transport.attachFloatingTransport()
 precondition(transport.oscPlayControlMiddleView.arrangedSubviews.count == 2)
 precondition(transport.oscPlayControlMiddleView.arrangedSubviews[0] === transport.leftArrowButton)
 precondition(transport.oscPlayControlMiddleView.arrangedSubviews[1] === transport.rightArrowButton)
-precondition(transport.oscTransportView.arrangedSubviews.count == 2)
-precondition(transport.oscTransportView.arrangedSubviews[0] === transport.playButton)
-precondition(transport.oscTransportView.arrangedSubviews[1] === transport.oscSliderView)
-precondition(transport.playButton.superview === transport.oscTransportView)
-precondition(transport.oscSliderView.superview === transport.oscTransportView)
+precondition(transport.oscTransportView.arrangedSubviews.count == 1)
+precondition(transport.oscTransportView.arrangedSubviews[0] === transport.floatingOSCTransport)
 
 let floating = transport.floatingHost
 floating.translatesAutoresizingMaskIntoConstraints = false
@@ -207,30 +245,20 @@ NSLayoutConstraint.activate([
   floating.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 8),
   floating.centerYAnchor.constraint(equalTo: content.centerYAnchor),
 ])
-
-func verifyControlHit(_ control: NSView, index: Int) {
-  let localPoint = NSPoint(x: control.bounds.midX, y: control.bounds.midY)
-  let pointInWindow = control.convert(localPoint, to: nil)
-  let event = NSEvent.mouseEvent(with: .leftMouseDown, location: pointInWindow,
-    modifierFlags: [], timestamp: Double(index), windowNumber: window.windowNumber,
-    context: nil, eventNumber: index, clickCount: 1, pressure: 1)!
-  precondition(owner.routeMouseDown(event), "Production route must accept control hit \(index)")
-}
-
+transport.floatingOSCTransport!.layoutSubtreeIfNeeded()
+precondition(transport.oscSliderView.superview == nil,
+  "The floating timeline must be SwiftUI, not the AppKit timeline")
 for width in [285.0, 640.0, 900.0] {
   content.setFrameSize(NSSize(width: width, height: 48))
   wrapper.setFrameSize(NSSize(width: width + 30, height: 72))
   root.layoutSubtreeIfNeeded()
   content.layoutSubtreeIfNeeded()
-  precondition(transport.playButton.frame.maxX < transport.oscSliderView.frame.minX,
-    "Play/pause must remain left of the floating timeline at width \(width)")
-  verifyControlHit(transport.playButton, index: Int(width))
-  verifyControlHit(transport.playSlider, index: Int(width) + 1)
-  verifyControlHit(transport.rightLabel, index: Int(width) + 2)
+  let host = transport.floatingOSCTransport!
+  precondition(host.bounds.width > 24 && host.bounds.height > 0,
+    "The SwiftUI playback row must be usable at width \(width)")
+  let hit = content.hitTest(host.convert(NSPoint(x: host.bounds.midX, y: host.bounds.midY), to: content))
+  precondition(hit != nil && hit !== dragSurface, "The SwiftUI row must receive hits")
 }
-precondition(transport.playButton.mouseDownCount == 3, "Floating play/pause must receive native hits")
-precondition(transport.playSlider.mouseDownCount == 3, "Timeline slider must receive native hits")
-precondition(transport.rightLabel.mouseDownCount == 3, "Right time label must receive native hits")
 
 let blankPoint = NSPoint(x: content.bounds.maxX - 2, y: content.bounds.midY)
 let blankEvent = NSEvent.mouseEvent(with: .leftMouseDown,
@@ -242,47 +270,56 @@ precondition(dragSurface.mouseDownCount == 1,
   "Blank surface should use the existing drag surface")
 
 for index in 0..<10 {
+  transport.oscTimeline.editing = true
+  let releases = transport.player.releases
   transport.resetForLayoutChange()
+  precondition(!transport.oscTimeline.editing && transport.player.releases == releases + 1,
+    "Changing placement must release an active SwiftUI scrub hold")
   precondition(transport.floatingHost.arrangedSubviews.isEmpty,
     "Layout teardown must detach the old floating host arrangement")
   precondition(transport.oscTransportView.arrangedSubviews.isEmpty,
     "Layout teardown must clear the old floating transport row")
 
   if index % 3 != 0 {
-    transport.dockHost.addArrangedSubview(transport.oscPlayControlView)
-    transport.dockHost.addArrangedSubview(transport.oscSliderView)
-    precondition(transport.dockHost.arrangedSubviews.count == 2,
-      "Top/bottom hosts must install the docked controls once")
+    transport.dockedOSCState.usesPressure = index % 2 == 0
+    transport.attachDockedTransport()
+    transport.dockHost.layoutSubtreeIfNeeded()
+    precondition(transport.dockHost.arrangedSubviews.count == 1 && transport.dockedOSCTransport != nil,
+      "Docked placement must mount exactly one SwiftUI host")
+    if transport.dockedOSCState.usesPressure {
+      precondition(transport.leftArrowButton.isDescendant(of: transport.dockedOSCTransport!) &&
+                   transport.rightArrowButton.isDescendant(of: transport.dockedOSCTransport!),
+                   "Pressure-sensitive AppKit controls must be mounted in the SwiftUI host")
+    }
+    precondition(transport.oscPlayControlMiddleView.arrangedSubviews.isEmpty,
+      "Docked playback controls must belong to the SwiftUI host")
+    transport.resetForLayoutChange()
+    precondition(transport.dockHost.arrangedSubviews.isEmpty && transport.dockedOSCTransport == nil,
+      "Layout teardown must release the docked SwiftUI host")
   }
-
   transport.oscPlayControlMiddleView.spacing = 16
   precondition(transport.oscPlayControlMiddleView.arrangedSubviews.count == 3,
-    "Docked transport must keep back/play/forward")
+    "Placement changes must restore back/play/forward ownership")
   precondition(transport.oscPlayControlMiddleView.arrangedSubviews[0] === transport.leftArrowButton)
   precondition(transport.oscPlayControlMiddleView.arrangedSubviews[1] === transport.playButton)
   precondition(transport.oscPlayControlMiddleView.arrangedSubviews[2] === transport.rightArrowButton)
-  if index % 3 != 0 {
-    precondition(transport.dockHost.arrangedSubviews.count == 2,
-      "Repeated top/bottom installation must not duplicate controls")
-    transport.resetForLayoutChange()
-    precondition(transport.dockHost.arrangedSubviews.isEmpty,
-      "Layout teardown must release docked arranged views")
-  }
   transport.oscPlayControlMiddleView.spacing = 4
   transport.switchTransport(true)
   transport.attachFloatingTransport()
   precondition(transport.oscPlayControlMiddleView.arrangedSubviews.count == 2)
-  precondition(transport.oscTransportView.arrangedSubviews.count == 2,
+  precondition(transport.oscTransportView.arrangedSubviews.count == 1,
     "Repeated mode changes must not duplicate arranged views")
 }
-print("PASS: production transport reparenting and floating native hit routing across nested offsets, widths, and repeated mode changes")
+print("PASS: SwiftUI floating and docked hosts, pressure controls, hit routing, and repeated placement changes")
 }
 }
 '''
 
-swift = (swift.replace("@@TRANSPORT_METHOD@@", transport_method)
+swift = (swift.replace("@@FLOATING_SWIFTUI@@", floating_swiftui)
+         .replace("@@TRANSPORT_METHOD@@", transport_method)
          .replace("@@RESET_METHOD@@", reset_method)
          .replace("@@ATTACH_METHOD@@", attach_method)
+         .replace("@@DOCKED_METHOD@@", docked_method)
          .replace("@@STACK_CLASS@@", stack_class)
          .replace("@@FLOATING_INSET@@", floating_inset)
          .replace("@@ROUTE_METHOD@@", route_method)

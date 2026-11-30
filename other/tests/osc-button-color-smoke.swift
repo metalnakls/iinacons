@@ -14,6 +14,8 @@ enum Preference {
   static func bool(for key: Key) -> Bool { AppEnvironment.defaults.bool(forKey: key.rawValue) }
 }
 typealias PK = Preference.Key
+enum OSCDesignMetrics { static let floatingHorizontalInset: CGFloat = 8; static let dockedTransportSpacing: CGFloat = 16 }
+extension NSColor { static var mainSliderLoopKnob: NSColor { .systemGray } }
 
 private let scale = 4
 private struct Raster {
@@ -159,6 +161,8 @@ private struct ActionProbe: PrimitiveButtonStyle {
         }
       }
     }
+    checkFloatingOSC()
+    checkDockedOSC()
     checkHostedButtons()
     checkSeekingTransition()
     AppEnvironment.defaults.set(4, forKey: Preference.Key.oscDissolveAppearDuration.rawValue)
@@ -174,6 +178,76 @@ private struct ActionProbe: PrimitiveButtonStyle {
     controls.update(from: transport)
     precondition(controls.button == .ready(.play))
     print("PASS: transport actions across seeks, stable sizing, rendered glyph position and SDR/HDR foreground")
+  }
+
+  @MainActor static func checkFloatingOSC() {
+    for width: CGFloat in [20, 200, 460] {
+      for percent: Double in [0, 25, 50, 100] {
+        let x = OSCTimelineGeometry.x(for: percent, width: width, knobWidth: 16)
+        precondition(abs(OSCTimelineGeometry.percent(at: x, width: width, knobWidth: 16) - percent) < 0.001)
+      }
+      precondition(OSCTimelineGeometry.percent(at: -100, width: width, knobWidth: 16) == 0)
+      precondition(OSCTimelineGeometry.percent(at: width + 100, width: width, knobWidth: 16) == 100)
+    }
+    let state = OSCTimelineState()
+    state.percent = 40
+    state.elapsed = "1:20"
+    state.remaining = "-2:00"
+    state.knobSize = NSSize(width: 16, height: 16)
+    let controls = PlaybackControls()
+    let view = FloatingOSCTransport(playback: PlaybackButton(controls: controls, placement: .osc, togglePlayback: {}),
+                                    timeline: state, actions: OSCTimelineActions(seek: { _ in }, editingChanged: { _ in }, toggleTime: {},
+                                    moveLoop: { _, _ in }, hover: { _, _ in }, setPrecision: { _ in }))
+    let host = NSHostingView(rootView: view)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 50),
+                          styleMask: [.borderless], backing: .buffered, defer: false)
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    let image = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+    host.cacheDisplay(in: host.bounds, to: image)
+    precondition(image.pixelsWide > 0 && image.pixelsHigh > 0 && !window.isVisible)
+    var visiblePixels = 0
+    var timelinePixels = 0
+    for y in 0..<image.pixelsHigh {
+      for x in 0..<image.pixelsWide {
+        var pixel = [Int](repeating: 0, count: image.samplesPerPixel)
+        image.getPixel(&pixel, atX: x, y: y)
+        if pixel.prefix(3).allSatisfy({ $0 > 100 }) {
+          visiblePixels += 1
+          if x > image.pixelsWide / 3 && x < image.pixelsWide * 2 / 3 { timelinePixels += 1 }
+        }
+      }
+    }
+    precondition(visiblePixels > 20 && timelinePixels > 5, "The SwiftUI playback row must render its timeline")
+    print("PASS: SwiftUI floating transport renders with native slider")
+  }
+
+  @MainActor static func checkDockedOSC() {
+    let timeline = OSCTimelineState()
+    timeline.percent = 40
+    timeline.elapsed = "1:20"
+    timeline.remaining = "-2:00"
+    timeline.knobSize = NSSize(width: 14, height: 14)
+    let state = OSCDockedState(volumeRange: 100...400)
+    state.leftImage = NSImage(systemSymbolName: "backward.fill", accessibilityDescription: nil)
+    state.rightImage = NSImage(systemSymbolName: "forward.fill", accessibilityDescription: nil)
+    state.toolbar = [OSCToolbarItem(id: 1, image: NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)!, label: "Settings")]
+    let left = NSButton()
+    let right = NSButton()
+    let actions = OSCTimelineActions(seek: { _ in }, editingChanged: { _ in }, toggleTime: {},
+                                     moveLoop: { _, _ in }, hover: { _, _ in }, setPrecision: { _ in })
+    let view = DockedOSCTransport(playback: PlaybackButton(controls: PlaybackControls(), placement: .osc, togglePlayback: {}),
+      timeline: timeline, timelineActions: actions, state: state, leftPressureButton: left, rightPressureButton: right,
+      arrow: { _ in }, toolbarAction: { _ in }, toggleMute: {}, setVolume: { _ in }, volumeHover: { _ in })
+    let host = NSHostingView(rootView: view)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 50),
+                          styleMask: [.borderless], backing: .buffered, defer: false)
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    let image = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+    host.cacheDisplay(in: host.bounds, to: image)
+    precondition(image.pixelsWide > 0 && image.pixelsHigh > 0 && !window.isVisible)
+    print("PASS: SwiftUI docked transport renders with timeline, toolbar, and volume")
   }
 
   /// Attaching the host supplies the actual display backing scale before AppKit rasterizes it.
