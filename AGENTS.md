@@ -6,6 +6,10 @@ Use a short level-1 Markdown heading for progress updates during longer tasks. F
 
 Keep one feature per commit. Include its implementation, tests and docs together. Review the staged diff before committing. Independent changes to settings, OSC movement, seeking or music-mode removal each belong in their own commit.
 
+# Native MCP
+
+Use the native MCP for the requested app, and use the specific MCP when the user names one. If it is unavailable or cannot perform the action, explain the limitation and the exact alternative, and obtain explicit permission before using any alternative. Do not silently substitute another method. Do not steal focus or change the user's window, selection, or zoom without permission.
+
 # Local build and signing
 
 For normal implementation work, finish with `other/build_install.sh`. It builds the locked local packages, signs and verifies `/Applications/yina.app`, and keeps the previous verified app in `.build-backups/yina.app`. The former script name is a compatibility link. “Nightly” in Xcode identifies this local build of YINA. The app uses a single update channel.
