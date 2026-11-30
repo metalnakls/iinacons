@@ -111,10 +111,6 @@ class PlaySliderCell: NSSliderCell {
   }
 
   override func drawBar(inside rect: NSRect, flipped: Bool) {
-    let info = playerCore.info
-
-    let slider = self.controlView as! NSSlider
-
     /// The position of the knob, rounded for cleaner drawing
     let knobPos = round(knobRect(flipped: flipped).minX)
 
@@ -125,28 +121,9 @@ class PlaySliderCell: NSSliderCell {
     let barRect: NSRect = rect
     let path = NSBezierPath(roundedRect: barRect, xRadius: barRadius, yRadius: barRadius)
 
-    // draw chapters
-    // add a rect for each chapter indicator line
-    let chapterClip = NSBezierPath()
-    if drawChapters {
-      // When streaming if the audio stream is changed mpv will momentarily reset the video duration
-      // to zero. Not useful to draw the chapter marks when the duration is unknown.
-      if let totalSec = info.videoDuration?.second, totalSec != 0 {
-        let chapters = info.chapters
-        if chapters.count > 1 {
-          for chapt in chapters[1...] {
-            let chapPos = barRect.minX + CGFloat(chapt.time.second) / CGFloat(totalSec) * barRect.width
-            let rect = NSRect(x: chapPos - 0.5, y: barRect.origin.y, width: 1, height: barRect.height)
-            chapterClip.append(NSBezierPath(rect: rect))
-          }
-        }
-      }
-    }
-
     // draw left
     let pathLeftRect : NSRect = NSMakeRect(barRect.origin.x, barRect.origin.y, progress, barRect.height)
     let clipL = NSBezierPath(rect: pathLeftRect)
-    clipL.append(chapterClip.reversed)
     clipL.addClip()
 
     if controlView!.window!.effectiveAppearance.isDark {
@@ -163,7 +140,6 @@ class PlaySliderCell: NSSliderCell {
 
     let pathRight = NSMakeRect(barRect.origin.x + progress, barRect.origin.y, barRect.width - progress, barRect.height)
     let clipR = NSBezierPath(rect: pathRight)
-    clipR.append(chapterClip.reversed)
     clipR.addClip()
 
     barColorRight.setFill()

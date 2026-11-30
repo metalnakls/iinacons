@@ -16,13 +16,13 @@ private final class SliderChapterMarks: NSView {
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
   override func draw(_ dirtyRect: NSRect) {
-    guard let slider, slider.usesSystemAppearance, slider.drawChapters,
+    guard let slider, slider.drawChapters,
           let controller = slider.window?.windowController as? PlayerWindowController,
           let duration = controller.player.info.videoDuration?.second, duration > 0 else { return }
     let bar = slider.sliderCell.barRect(flipped: slider.isFlipped)
     let knob = slider.sliderCell.knobRect(flipped: slider.isFlipped)
     let travel = max(0, bar.width - knob.width)
-    NSColor.black.withAlphaComponent(0.3).setFill()
+    OSCExtendedDynamicRange.color(.systemGray, headroom: slider.extendedDynamicRangeHeadroom).setFill()
     for chapter in controller.player.info.chapters.dropFirst() {
       let fraction = chapter.time.second / duration
       guard fraction > 0, fraction < 1 else { continue }
@@ -184,7 +184,6 @@ final class PlaySlider: NSSlider {
     controlSize = enabled ? .regular : .small
     trackFillColor = enabled ? .white : originalTrackFillColor
     tintProminence = .automatic
-    chapterMarks.isHidden = !enabled
     abLoopA.updateGeometry()
     abLoopB.updateGeometry()
     needsDisplay = true

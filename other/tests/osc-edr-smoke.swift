@@ -1,6 +1,6 @@
 // xcrun swiftc yina/OSCExtendedDynamicRange.swift other/tests/osc-edr-smoke.swift -o /tmp/yina-osc-edr-smoke
 // /tmp/yina-osc-edr-smoke
-import Foundation
+import AppKit
 
 @main struct OSCEDRSmoke {
   static func main() throws {
@@ -48,6 +48,11 @@ import Foundation
     precondition(floatingOSC.contains("imageRect.fill(using: .sourceAtop)"))
 
     let playSlider = try String(contentsOfFile: "yina/PlaySlider.swift", encoding: .utf8)
+    precondition(playSlider.contains("OSCExtendedDynamicRange.color(.systemGray, headroom: slider.extendedDynamicRangeHeadroom)"))
+    precondition(!playSlider.contains("chapterMarks.isHidden = !enabled"))
+    let marker = NSColor.systemGray
+    precondition(OSCExtendedDynamicRange.color(marker, headroom: 1) == marker)
+    precondition(OSCExtendedDynamicRange.color(marker, headroom: 3).cgColor.contentHeadroom == 3)
     precondition(playSlider.contains("floatingCell = NSSliderCell()"))
     precondition(!playSlider.contains("override func drawKnob"))
 
