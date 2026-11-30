@@ -29,11 +29,9 @@ import AppKit
     generation += 1
     let transition = generation
     let opening = next != nil
-    let newlyMounted = clip.superview == nil
     if let next, next !== mounted || clip.superview !== stack {
       let wasExpanded = expanded?.isActive == true
       uninstall()
-      if newlyMounted { clip.alphaValue = 0 }
       stack.insertArrangedSubview(clip, at: atEnd ? stack.arrangedSubviews.count : 0)
       clip.addSubview(next)
       next.translatesAutoresizingMaskIntoConstraints = false
@@ -66,7 +64,6 @@ import AppKit
     guard duration > 0 else {
       apply()
       resizeOSC(opening)
-      clip.alphaValue = opening ? 1 : 0
       layoutOSC()
       finish()
       return
@@ -76,7 +73,6 @@ import AppKit
       context.allowsImplicitAnimation = true
       apply()
       resizeOSC(opening)
-      clip.animator().alphaValue = opening ? 1 : 0
       layoutOSC()
     } completionHandler: { DispatchQueue.main.async { finish() } }
   }
