@@ -29,9 +29,6 @@ struct PlaybackSettingsSnapshot: Equatable {
   var audioDevices: [PlaybackSettingsAudioDevice] = []
   var audioDevice = "auto"
   var subtitleTracks: [PlaybackSettingsChoice] = []
-  var sourceIsHDR = false
-  var hdrAvailable = false
-  var hdrEnabled = false
   var videoID = 0
   var audioID = 0
   var subtitleID = 0
@@ -48,7 +45,6 @@ enum PlaybackSettingsAction {
   case track(PlaybackSettingsTrackKind, Int), crop(String)
   case style(Int), subtitleOverride(Int), subtitleVisibility(Bool)
   case externalAudio, externalSubtitles, onlineSubtitles
-  case hdr(Bool)
   case audioDevice(String)
   case subtitleDelay(Double)
 }
@@ -393,10 +389,6 @@ struct PlaybackSettingsView: View {
     }))
     .disabled(!model.snapshot.hasMedia || model.snapshot.videoTracks.isEmpty)
     trackPicker("Video track", tracks: model.snapshot.videoTracks, selected: model.snapshot.videoID, kind: .video)
-    if model.snapshot.sourceIsHDR && model.snapshot.videoID > 0 {
-      Toggle("HDR", isOn: Binding(get: { model.snapshot.hdrEnabled }, set: { model.perform(.hdr($0)) }))
-        .disabled(!model.snapshot.hdrAvailable)
-    }
     Menu("Crop") {
       Button("None") { model.perform(.crop("")) }
       ForEach(["16:9", "4:3", "1:1", "2.35:1"], id: \.self) { ratio in

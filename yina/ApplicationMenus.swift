@@ -98,6 +98,7 @@ final class ApplicationMenus {
     view.addItem(.separator())
     move(item("hideSubtitles"), to: view)
     item("hideSubtitles").title = "Show Subtitles"
+    move(item("toggleHDR"), to: view)
 
     let windows = menu("windowsMenu")
     item("alwaysOnTop").menu?.removeItem(item("alwaysOnTop"))
@@ -283,6 +284,7 @@ final class ApplicationMenus {
         ])),
       .item("Video", modifiers: [], submenu:
         .menu("Video", binding: "videoMenu", items: [
+          .item("HDR", binding: "toggleHDR", modifiers: [], action: "menuToggleHDR:", hidden: true),
           .item("Show Video Panel", binding: "quickSettingsVideo", modifiers: []),
           .item("Show Extensions", binding: "showExtensions", modifiers: []),
           .separator(),

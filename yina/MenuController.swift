@@ -122,6 +122,7 @@ class MenuController: NSObject, NSMenuDelegate {
   var chapterMenu: NSMenu!
   // Video
   var videoMenu: NSMenu!
+  private var toggleHDR: NSMenuItem!
   var quickSettingsVideo: NSMenuItem!
   var showExtensions: NSMenuItem!
   var cycleVideoTracks: NSMenuItem!
@@ -294,6 +295,7 @@ class MenuController: NSObject, NSMenuDelegate {
     previousMedia = menus.item("previousMedia")
     quickSettingsAudio = menus.item("quickSettingsAudio")
     quickSettingsSub = menus.item("quickSettingsSub")
+    toggleHDR = menus.item("toggleHDR")
     quickSettingsVideo = menus.item("quickSettingsVideo")
     showExtensions = menus.item("showExtensions")
     resetAudioDelay = menus.item("resetAudioDelay")
@@ -648,6 +650,9 @@ class MenuController: NSObject, NSMenuDelegate {
   private func updateVideoMenu() {
     let player = PlayerCore.active
     quickSettingsVideo?.title = "Video Settings"
+    let info = player.info
+    toggleHDR.isHidden = !(info.state.loaded && info.sourceIsHDR && (info.vid ?? 0) > 0)
+    toggleHDR.state = info.hdrAvailable && info.hdrEnabled ? .on : .off
     showExtensions?.state = Preference.bool(for: .showExtensions) ? .on : .off
     let isInFullScreen = player.mainWindow.fsState.isFullscreen
     let isInPIP = player.mainWindow.pipStatus == .inPIP

@@ -22,6 +22,18 @@ class MainMenuActionHandler: NSResponder, NSMenuItemValidation {
     fatalError("init(coder:) has not been implemented")
   }
 
+  @objc func menuToggleHDR(_ sender: NSMenuItem) {
+    guard canToggleHDR else { return }
+    player.info.hdrEnabled.toggle()
+    player.postNotification(.yinaHDRChanged)
+    player.refreshEdrMode()
+  }
+
+  private var canToggleHDR: Bool {
+    let info = player.info
+    return info.state.loaded && info.sourceIsHDR && info.hdrAvailable && (info.vid ?? 0) > 0
+  }
+
   @objc func menuShowInspector(_ sender: AnyObject) {
     let inspector = AppDelegate.shared.inspector
     inspector.showWindow(self)
@@ -486,6 +498,7 @@ extension MainMenuActionHandler {
 
   func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
     switch menuItem.action {
+    case #selector(menuToggleHDR(_:)): return canToggleHDR
     case #selector(menuDeleteCurrentFile(_:)), #selector(menuShowCurrentFileInFinder(_:)):
       return player.info.currentURL != nil && !player.info.isNetworkResource
     default:

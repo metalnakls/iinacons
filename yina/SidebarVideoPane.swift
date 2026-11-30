@@ -99,29 +99,6 @@ class SidebarVideoPane: SidebarScrollView {
     container.setContentHuggingPriority(.init(100), for: .horizontal)
     container.translatesAutoresizingMaskIntoConstraints = false
 
-    let hdrSwitch = NSSwitch()
-    hdrSwitch.controlSize = .small
-    hdrSwitch.target = self
-    hdrSwitch.action = #selector(hdrAction(_:))
-
-    let hdrRow = ui.hStack(
-      spacing: 8,
-      ui.image("sun.max", size: 16, config: .sidebarIconConfig),
-      ui.label("quicksetting.hdr"),
-      ui.flexibleSpace(),
-      hdrSwitch
-    )
-
-    let updateHDR = { [unowned self, weak hdrRow, weak hdrSwitch] in
-      let available = self.player.info.hdrAvailable
-      hdrRow?.isHidden = !available
-      if available {
-        hdrSwitch?.state = self.player.info.hdrEnabled ? .on : .off
-      }
-    }
-    updateHDR()
-    player.observe(.yinaHDRChanged) { _ in updateHDR() }
-
     let stack = ui.vStack(
       align: .leading,
       spacing: .sidebarItemSpacing,
@@ -132,8 +109,7 @@ class SidebarVideoPane: SidebarScrollView {
         ui.label("quicksetting.hwdec"),
         ui.flexibleSpace(),
         HwdecSwitch(player: player),
-      ),
-      hdrRow
+      )
     )
 
     container.addSubview(stack)
@@ -141,11 +117,7 @@ class SidebarVideoPane: SidebarScrollView {
     return container
   }
 
-  @objc private func hdrAction(_ sender: NSSwitch) {
-    self.player.info.hdrEnabled = sender.state == .on
-    self.player.postNotification(.yinaHDRChanged)
-    self.player.refreshEdrMode()
-  }
+
 }
 
 fileprivate class HorizontalScrollViewWithIndicator: NSView {
