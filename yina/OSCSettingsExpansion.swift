@@ -34,6 +34,7 @@ import AppKit
       uninstall()
       stack.insertArrangedSubview(clip, at: atEnd ? stack.arrangedSubviews.count : 0)
       clip.addSubview(next)
+      next.wantsLayer = true
       next.translatesAutoresizingMaskIntoConstraints = false
       let height = next.heightAnchor.constraint(equalTo: viewport.heightAnchor, multiplier: 0.75)
       height.priority = .dragThatCannotResizeWindow
@@ -41,7 +42,7 @@ import AppKit
                      clip.widthAnchor.constraint(equalTo: stack.widthAnchor),
                      next.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
                      next.trailingAnchor.constraint(equalTo: clip.trailingAnchor),
-                     next.topAnchor.constraint(equalTo: clip.topAnchor)]
+                     next.bottomAnchor.constraint(equalTo: clip.bottomAnchor)]
       NSLayoutConstraint.activate(constraints)
       expanded = clip.heightAnchor.constraint(equalTo: next.heightAnchor)
       collapsed.isActive = !wasExpanded
@@ -62,11 +63,28 @@ import AppKit
       uninstall()
     }
     guard duration > 0 else {
+      mounted?.layer?.removeAnimation(forKey: "settingsSlide")
+      mounted?.layer?.setValue(0, forKeyPath: "transform.translation.y")
       apply()
       resizeOSC(opening)
       layoutOSC()
       finish()
       return
+    }
+    // Move the entire settings surface from the transport edge, preserving its
+    // internal layout instead of revealing it from the top.
+    if let layer = mounted?.layer {
+      let current = (layer.presentation()?.value(forKeyPath: "transform.translation.y") as? NSNumber)?.doubleValue
+      let from = current ?? (opening ? -Double(mounted?.bounds.height ?? 0) : 0)
+      let to = opening ? 0.0 : -Double(mounted?.bounds.height ?? 0)
+      layer.removeAnimation(forKey: "settingsSlide")
+      layer.setValue(to, forKeyPath: "transform.translation.y")
+      let slide = CABasicAnimation(keyPath: "transform.translation.y")
+      slide.fromValue = from
+      slide.toValue = to
+      slide.duration = duration
+      slide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+      layer.add(slide, forKey: "settingsSlide")
     }
     NSAnimationContext.runAnimationGroup { context in
       context.duration = duration

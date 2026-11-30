@@ -34,6 +34,7 @@ import AppKit
     precondition(expansion.host === a && a.frame.height == 375 && a.frame.width == 600)
     let resting = row.convert(.zero, to: root).y
     set(nil, duration: 0.14)
+    precondition(a.layer?.animation(forKey: "settingsSlide") != nil, "Closing must slide the settings surface")
     precondition(a.superview?.alphaValue == 1, "Settings must not fade while closing")
     precondition(expansion.host == nil && a.superview != nil, "Closing removed the form before its transition")
     set(b, duration: 0.15)
