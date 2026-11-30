@@ -1175,6 +1175,7 @@ class MainWindowController: PlayerWindowController {
   }
 
   private let settingsExpansion = OSCSettingsExpansion()
+  var mountedQuickSettingsHost: NSView? { settingsExpansion.mounted }
   var quickSettingsHost: NSView? { settingsExpansion.host }
 
   func setQuickSettingsHost(_ host: NSView?, animated: Bool = true) {

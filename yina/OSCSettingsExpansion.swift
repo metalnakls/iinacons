@@ -11,7 +11,7 @@ import AppKit
   private lazy var collapsed = clip.heightAnchor.constraint(equalToConstant: 0)
   private var expanded: NSLayoutConstraint?
   private var constraints: [NSLayoutConstraint] = []
-  private var mounted: NSView?
+  private(set) var mounted: NSView?
   private(set) var host: NSView?
   private var generation = 0
 
@@ -42,7 +42,8 @@ import AppKit
                      clip.widthAnchor.constraint(equalTo: stack.widthAnchor),
                      next.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
                      next.trailingAnchor.constraint(equalTo: clip.trailingAnchor),
-                     next.bottomAnchor.constraint(equalTo: clip.bottomAnchor)]
+                     atEnd ? next.bottomAnchor.constraint(equalTo: clip.bottomAnchor)
+                           : next.topAnchor.constraint(equalTo: clip.topAnchor)]
       NSLayoutConstraint.activate(constraints)
       expanded = clip.heightAnchor.constraint(equalTo: next.heightAnchor)
       collapsed.isActive = !wasExpanded
@@ -63,29 +64,14 @@ import AppKit
       uninstall()
     }
     guard duration > 0 else {
-      mounted?.layer?.removeAnimation(forKey: "settingsSlide")
-      mounted?.layer?.setValue(0, forKeyPath: "transform.translation.y")
       apply()
       resizeOSC(opening)
       layoutOSC()
       finish()
       return
     }
-    // Move the entire settings surface from the transport edge, preserving its
-    // internal layout instead of revealing it from the top.
-    if let layer = mounted?.layer {
-      let current = (layer.presentation()?.value(forKeyPath: "transform.translation.y") as? NSNumber)?.doubleValue
-      let from = current ?? (opening ? -Double(mounted?.bounds.height ?? 0) : 0)
-      let to = opening ? 0.0 : -Double(mounted?.bounds.height ?? 0)
-      layer.removeAnimation(forKey: "settingsSlide")
-      layer.setValue(to, forKeyPath: "transform.translation.y")
-      let slide = CABasicAnimation(keyPath: "transform.translation.y")
-      slide.fromValue = from
-      slide.toValue = to
-      slide.duration = duration
-      slide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-      layer.add(slide, forKey: "settingsSlide")
-    }
+    // The full-height form follows the moving outer edge of the clip. This
+    // gives the slide and its reveal a single animated layout coordinate.
     NSAnimationContext.runAnimationGroup { context in
       context.duration = duration
       context.allowsImplicitAnimation = true

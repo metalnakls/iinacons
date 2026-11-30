@@ -34,9 +34,14 @@ import AppKit
     precondition(expansion.host === a && a.frame.height == 375 && a.frame.width == 600)
     let resting = row.convert(.zero, to: root).y
     set(nil, duration: 0.14)
-    precondition(a.layer?.animation(forKey: "settingsSlide") != nil, "Closing must slide the settings surface")
+    precondition(a.frame.height == 375 && a.frame.maxY == a.superview!.bounds.maxY,
+                 "Closing must slide the full-height form with the clip edge")
     precondition(a.superview?.alphaValue == 1, "Settings must not fade while closing")
     precondition(expansion.host == nil && a.superview != nil, "Closing removed the form before its transition")
+    set(a, duration: 0.15)
+    settle()
+    precondition(expansion.host === a && a.frame.height == 375 && stack.arrangedSubviews.count == 2)
+    set(nil, duration: 0.14)
     set(b, duration: 0.15)
     settle()
     precondition(expansion.host === b && a.superview == nil && b.superview != nil && stack.arrangedSubviews.count == 2)

@@ -92,8 +92,11 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
        !main.interactiveMode.isActive, !main.liveText.isActive {
       if isWindowLoaded { window?.orderOut(nil) }
       if embeddedHost == nil {
-        let host = NSHostingView(rootView: PlaybackSettingsCards(model: model))
-        host.sizingOptions = []
+        let host = main.mountedQuickSettingsHost ?? {
+          let view = NSHostingView(rootView: PlaybackSettingsCards(model: model))
+          view.sizingOptions = []
+          return view
+        }()
         embeddedHost = host
         main.setQuickSettingsHost(host)
         beginSubtitlePositioning(for: player)
