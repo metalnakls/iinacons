@@ -570,7 +570,7 @@ struct PlaybackSettingsCards: View {
       HStack { Text(title); Spacer(); Text(String(Int(model.snapshot.videoValues[index]))).monospacedDigit().foregroundStyle(.secondary) }
       HStack(spacing: 8) {
         Image(systemName: symbol).frame(width: 24)
-        Slider(value: snapped, in: -100...100, step: 1, onEditingChanged: model.setEditing)
+        Slider(value: snapped, in: -100...100, onEditingChanged: model.setEditing)
           .tint(.white).controlSize(.small).accessibilityLabel(title)
           .overlay(Rectangle().fill(.white.opacity(0.7)).frame(width: 1, height: 9).allowsHitTesting(false))
           .contextMenu { Button("Reset to Default") { model.imageBinding(index).wrappedValue = 0 } }
@@ -605,7 +605,7 @@ struct PlaybackSettingsCards: View {
       HStack { Text("Subtitle timing"); Spacer(); Text(model.subtitleTimingDescription).monospacedDigit().foregroundStyle(.secondary) }
       HStack(spacing: 8) {
         Button { model.nudgeSubtitleDelay(-0.1) } label: { Image(systemName: "arrow.left") }
-        Slider(value: model.subtitleDelayBinding(), in: model.subtitleTimingRange, step: 0.1,
+        Slider(value: model.subtitleDelayBinding(), in: model.subtitleTimingRange,
                onEditingChanged: model.setEditing).tint(.white).controlSize(.small)
           .accessibilityLabel("Subtitle timing").accessibilityValue(model.subtitleTimingDescription)
         Button { model.nudgeSubtitleDelay(0.1) } label: { Image(systemName: "arrow.right") }
