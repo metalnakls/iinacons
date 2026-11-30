@@ -1175,20 +1175,20 @@ class MainWindowController: PlayerWindowController {
   }
 
   private let settingsExpansion = OSCSettingsExpansion()
-  var mountedQuickSettingsHost: NSView? { settingsExpansion.mounted }
-  var quickSettingsHost: NSView? { settingsExpansion.host }
+  var mountedQuickSettingsHost: OSCSettingsHost? { settingsExpansion.mounted }
+  var quickSettingsHost: OSCSettingsHost? { settingsExpansion.host }
 
-  func setQuickSettingsHost(_ host: NSView?, animated: Bool = true) {
+  func setQuickSettingsHost(_ host: OSCSettingsHost?, animated: Bool = true) {
     let stack: NSStackView
     switch oscPosition {
     case .floating: stack = oscFloatingView.settingsStack
     case .bottom: stack = oscBottomView.settingsStack
     case .top: stack = titleBarView.container
     }
-    let effect: PlaybackControlStyle.Visibility = host == nil ? .disappearing : .appearing
-    let duration = animated && !AccessibilityPreferences.motionReductionEnabled ? effect.duration : 0
     settingsExpansion.setHost(host, in: stack, atEnd: oscPosition == .top, viewport: videoViewContainer,
-                              maximumHeight: PlaybackSettingsPanel.minimumContentSize.height, duration: duration) { _ in } layoutOSC: {
+                              maximumHeight: PlaybackSettingsPanel.minimumContentSize.height,
+                              animated: animated && !AccessibilityPreferences.motionReductionEnabled) { [weak self] in
+      guard let self else { return }
       window?.contentView?.layoutSubtreeIfNeeded()
       if oscPosition == .floating {
         oscFloatingView.initPosition()

@@ -1,95 +1,89 @@
-import AppKit
+import SwiftUI
 
-/// Keeps the settings form at its adaptive height while the OSC reveals or conceals it.
-@MainActor final class OSCSettingsExpansion {
-  private final class Clip: NSView {
-    var acceptsInput = false
-    override func hitTest(_ point: NSPoint) -> NSView? { acceptsInput ? super.hitTest(point) : nil }
+@MainActor final class OSCSettingsHost {
+  let view: NSView
+  private let visibility: Visibility
+  fileprivate final class Visibility: ObservableObject {
+    @Published var expanded = false
   }
 
-  private let clip = Clip()
-  private lazy var collapsed = clip.heightAnchor.constraint(equalToConstant: 0)
-  private var expanded: NSLayoutConstraint?
-  private var constraints: [NSLayoutConstraint] = []
-  private(set) var mounted: NSView?
-  private(set) var host: NSView?
-  private var generation = 0
-
-  init() {
-    clip.translatesAutoresizingMaskIntoConstraints = false
-    clip.clipsToBounds = true
-    clip.wantsLayer = true
+  init<Content: View>(_ content: Content) {
+    let visibility = Visibility()
+    self.visibility = visibility
+    let hosting = NSHostingView(rootView: Surface(visibility: visibility, content: content))
+    hosting.sizingOptions = []
+    hosting.translatesAutoresizingMaskIntoConstraints = false
+    view = hosting
   }
 
-  func setHost(_ next: NSView?, in stack: NSStackView, atEnd: Bool, viewport: NSView,
-               maximumHeight: CGFloat, duration: TimeInterval,
-               resizeOSC: (Bool) -> Void, layoutOSC: () -> Void) {
-    guard next != nil || mounted != nil else { return }
-    layoutOSC()
-    generation += 1
-    let transition = generation
-    let opening = next != nil
-    if let next, next !== mounted || clip.superview !== stack {
-      let wasExpanded = expanded?.isActive == true
-      uninstall()
-      stack.insertArrangedSubview(clip, at: atEnd ? stack.arrangedSubviews.count : 0)
-      clip.addSubview(next)
-      next.wantsLayer = true
-      next.translatesAutoresizingMaskIntoConstraints = false
-      let height = next.heightAnchor.constraint(equalTo: viewport.heightAnchor, multiplier: 0.75)
-      height.priority = .dragThatCannotResizeWindow
-      constraints = [height, next.heightAnchor.constraint(lessThanOrEqualToConstant: maximumHeight),
-                     clip.widthAnchor.constraint(equalTo: stack.widthAnchor),
-                     next.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
-                     next.trailingAnchor.constraint(equalTo: clip.trailingAnchor),
-                     atEnd ? next.bottomAnchor.constraint(equalTo: clip.bottomAnchor)
-                           : next.topAnchor.constraint(equalTo: clip.topAnchor)]
-      NSLayoutConstraint.activate(constraints)
-      expanded = clip.heightAnchor.constraint(equalTo: next.heightAnchor)
-      collapsed.isActive = !wasExpanded
-      expanded?.isActive = wasExpanded
-      mounted = next
-      layoutOSC()
+  private struct Surface<Content: View>: View {
+    @ObservedObject var visibility: Visibility
+    let content: Content
+
+    var body: some View {
+      ZStack {
+        if visibility.expanded { content.transition(.move(edge: .bottom)) }
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .clipped()
     }
-    host = next
-    clip.acceptsInput = opening
-    let apply = {
-      let old = opening ? self.collapsed : self.expanded
-      let new = opening ? self.expanded : self.collapsed
-      old?.isActive = false
-      new?.isActive = true
-    }
-    let finish = { @MainActor [weak self] in
-      guard let self, transition == generation, !opening else { return }
-      uninstall()
-    }
-    guard duration > 0 else {
-      apply()
-      resizeOSC(opening)
-      layoutOSC()
-      finish()
+  }
+
+  fileprivate func present(_ expanded: Bool, animated: Bool, completion: @escaping () -> Void) {
+    guard animated else {
+      visibility.expanded = expanded
+      completion()
       return
     }
-    // The full-height form follows the moving outer edge of the clip. This
-    // gives the slide and its reveal a single animated layout coordinate.
-    NSAnimationContext.runAnimationGroup { context in
-      context.duration = duration
-      context.allowsImplicitAnimation = true
-      apply()
-      resizeOSC(opening)
-      layoutOSC()
-    } completionHandler: { DispatchQueue.main.async { finish() } }
+    withAnimation(.smooth(duration: 0.3), completionCriteria: .removed) {
+      visibility.expanded = expanded
+    } completion: { completion() }
+  }
+}
+
+@MainActor final class OSCSettingsExpansion {
+  private(set) var mounted: OSCSettingsHost?
+  private(set) var host: OSCSettingsHost?
+  private var constraints: [NSLayoutConstraint] = []
+  private var generation = 0
+
+  func setHost(_ next: OSCSettingsHost?, in stack: NSStackView, atEnd: Bool, viewport: NSView,
+               maximumHeight: CGFloat, animated: Bool, layoutOSC: @escaping () -> Void) {
+    guard next != nil || mounted != nil else { return }
+    generation += 1
+    let transition = generation
+    host = next
+    if let next {
+      if mounted !== next || next.view.superview !== stack {
+        uninstall()
+        mounted = next
+        let view = next.view
+        stack.insertArrangedSubview(view, at: atEnd ? stack.arrangedSubviews.count : 0)
+        let height = view.heightAnchor.constraint(equalTo: viewport.heightAnchor, multiplier: 0.75)
+        height.priority = .dragThatCannotResizeWindow
+        constraints = [height, view.heightAnchor.constraint(lessThanOrEqualToConstant: maximumHeight),
+                       view.widthAnchor.constraint(equalTo: stack.widthAnchor)]
+        NSLayoutConstraint.activate(constraints)
+        layoutOSC()
+        view.layoutSubtreeIfNeeded()
+      }
+      next.present(true, animated: animated) {}
+    } else {
+      mounted?.present(false, animated: animated) { [weak self] in
+        guard let self, generation == transition else { return }
+        uninstall()
+        layoutOSC()
+      }
+    }
   }
 
   private func uninstall() {
-    expanded?.isActive = false
-    expanded = nil
-    collapsed.isActive = false
     NSLayoutConstraint.deactivate(constraints)
     constraints.removeAll()
-    mounted?.removeFromSuperview()
+    if let view = mounted?.view {
+      (view.superview as? NSStackView)?.removeArrangedSubview(view)
+      view.removeFromSuperview()
+    }
     mounted = nil
-    if let stack = clip.superview as? NSStackView { stack.removeArrangedSubview(clip) }
-    clip.removeFromSuperview()
   }
 }

@@ -20,7 +20,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
   let model: PlaybackSettingsModel
   private weak var player: PlayerCore?
   private var observations: [NSObjectProtocol] = []
-  private var embeddedHost: NSView?
+  private var embeddedHost: OSCSettingsHost?
   private var audioMeterTimer: Timer?
   private var audioMeterGeneration = 0
   private var levelReadPending = false
@@ -80,11 +80,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
        !main.interactiveMode.isActive, !main.liveText.isActive {
       if isWindowLoaded { window?.orderOut(nil) }
       if embeddedHost == nil {
-        let host = main.mountedQuickSettingsHost ?? {
-          let view = NSHostingView(rootView: PlaybackSettingsCards(model: model))
-          view.sizingOptions = []
-          return view
-        }()
+        let host = main.mountedQuickSettingsHost ?? OSCSettingsHost(PlaybackSettingsCards(model: model))
         embeddedHost = host
         main.setQuickSettingsHost(host)
         updateAudioMeter()
@@ -298,7 +294,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     let media = player.info.currentURL
     Utility.quickOpenPanel(title: audio ? "Load External Audio" : "Load External Subtitles",
                           chooseDir: false, dir: player.info.currentURL?.deletingLastPathComponent(),
-                          sheetWindow: embeddedHost?.window ?? window,
+                          sheetWindow: embeddedHost?.view.window ?? window,
                           allowedFileTypes: audio ? Utility.supportedFileExt[.audio]! : Utility.containsSubExt) { [weak player] url in
       guard let player, player.info.state.active, player.info.currentURL == media else { return }
       if audio { player.loadExternalAudioFile(url) }

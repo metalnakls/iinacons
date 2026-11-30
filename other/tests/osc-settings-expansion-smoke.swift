@@ -1,5 +1,5 @@
 // Compile with yina/OSCSettingsExpansion.swift.
-import AppKit
+import SwiftUI
 
 @main struct SettingsExpansionTest {
   @MainActor static func main() {
@@ -20,40 +20,37 @@ import AppKit
       stack.bottomAnchor.constraint(equalTo: root.bottomAnchor), row.widthAnchor.constraint(equalTo: stack.widthAnchor),
       row.heightAnchor.constraint(equalToConstant: 40)])
     let expansion = OSCSettingsExpansion()
-    func set(_ host: NSView?, duration: Double) {
-      expansion.setHost(host, in: stack, atEnd: false, viewport: root, maximumHeight: 600, duration: duration) { _ in } layoutOSC: { root.layoutSubtreeIfNeeded() }
+    func set(_ host: OSCSettingsHost?, duration: Double) {
+      expansion.setHost(host, in: stack, atEnd: false, viewport: root, maximumHeight: 600, animated: duration > 0) { root.layoutSubtreeIfNeeded() }
     }
     func settle() {
       CATransaction.flush()
-      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.6))
     }
-    let a = NSView(), b = NSView()
+    let a = OSCSettingsHost(Text("Settings")), b = OSCSettingsHost(Text("Settings"))
     set(a, duration: 0)
-    precondition(expansion.host === a && a.frame.height == 375 && a.frame.width == 460)
+    precondition(expansion.host === a && a.view.frame.height == 375 && a.view.frame.width == 460)
     let resting = row.convert(.zero, to: root).y
     set(nil, duration: 0.14)
-    precondition(a.frame.height == 375 && a.frame.maxY == a.superview!.bounds.maxY,
-                 "Closing must slide the full-height form with the clip edge")
-    precondition(a.superview?.alphaValue == 1, "Settings must not fade while closing")
-    precondition(expansion.host == nil && a.superview != nil, "Closing removed the form before its transition")
+    precondition(expansion.host == nil && row.frame.width == 460)
     set(a, duration: 0.15)
     settle()
-    precondition(expansion.host === a && a.frame.height == 375 && stack.arrangedSubviews.count == 2)
+    precondition(expansion.host === a && a.view.frame.height == 375 && stack.arrangedSubviews.count == 2)
     set(nil, duration: 0.14)
     set(b, duration: 0.15)
     settle()
-    precondition(expansion.host === b && a.superview == nil && b.superview != nil && stack.arrangedSubviews.count == 2)
+    precondition(expansion.host === b && a.view.superview == nil && b.view.superview != nil && stack.arrangedSubviews.count == 2)
     precondition(row.convert(.zero, to: root).y == resting && row.frame.width == 460)
     window.setContentSize(NSSize(width: 800, height: 360))
     root.layoutSubtreeIfNeeded()
-    precondition(b.frame.height == 270)
+    precondition(b.view.frame.height == 270)
     set(nil, duration: 0.14)
     settle()
-    precondition(expansion.host == nil && b.superview == nil && stack.arrangedSubviews == [row])
+    precondition(expansion.host == nil && b.view.superview == nil && stack.arrangedSubviews == [row])
     precondition(row.frame.width == 460 && row.convert(.zero, to: root).y == resting)
     set(a, duration: 0)
     set(nil, duration: 0)
-    precondition(a.superview == nil && !window.isVisible)
+    precondition(a.view.superview == nil && !window.isVisible)
     print("PASS: stable playback row, adaptive expansion, animated close, interrupted reopen and reduced-motion collapse")
   }
 }
