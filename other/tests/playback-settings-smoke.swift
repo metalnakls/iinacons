@@ -110,6 +110,10 @@ struct PlaybackSettingsSmoke {
     let subtitleRect = subtitleRow.convert(subtitleRow.bounds, to: playerWindow.contentView)
     precondition(subtitleRect.height > 0 && subtitleRect.midY > 40 && subtitleRect.midY < 580,
                  "Subtitle row is outside the visible settings host")
+    let trackScrolls = allSubviews(cardHost).compactMap { $0 as? NSScrollView }.filter {
+      $0.horizontalScrollElasticity == .none && !$0.usesPredominantAxisScrolling
+    }
+    precondition(trackScrolls.count >= 3, "All three track cards must accept diagonal input")
     print("subtitle-row-y=\(subtitleRect.midY)")
     precondition(!playerWindow.isVisible, "The geometry check must not show a window")
     model.subtitleRowMoved = { _ in }

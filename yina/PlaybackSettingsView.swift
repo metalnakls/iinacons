@@ -490,9 +490,15 @@ struct PlaybackSettingsCards: View {
               .buttonStyle(.plain)
               .disabled(kind == .subtitles && track.id == model.snapshot.secondarySubtitleID)
               .accessibilityAddTraits(track.id == selected ? .isSelected : [])
+              .visualEffect { effect, geometry in
+                let center = geometry.frame(in: .named(kind)).midY
+                let edge = min((center - 23) / 12, (height - center) / 12)
+                return effect.blur(radius: 4 * (1 - min(max(edge, 0), 1)))
+              }
             }
           }.padding(.horizontal, 12).padding(.top, 35).padding(.bottom, 12)
-        }.scrollIndicators(.hidden).scrollEdgeEffectStyle(.soft, for: .all)
+            .background(TrackScrollAxis())
+        }.coordinateSpace(name: kind).scrollIndicators(.hidden)
         HStack {
           Text(title)
           Spacer()
@@ -643,6 +649,19 @@ struct PlaybackSettingsCards: View {
       }.font(.system(size: 12)).foregroundStyle(.white).frame(maxWidth: .infinity).padding(.vertical, 8)
     }.scrollIndicators(.automatic)
   }
+}
+
+private struct TrackScrollAxis: NSViewRepresentable {
+  final class Probe: NSView {
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      enclosingScrollView?.usesPredominantAxisScrolling = false
+      enclosingScrollView?.horizontalScrollElasticity = NSScrollView.Elasticity.none
+    }
+  }
+
+  func makeNSView(context: Context) -> Probe { Probe() }
+  func updateNSView(_ view: Probe, context: Context) {}
 }
 
 /// Reports the actual row in the player window as SwiftUI lays it out.
