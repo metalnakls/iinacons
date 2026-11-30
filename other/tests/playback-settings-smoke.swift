@@ -27,7 +27,26 @@ struct PlaybackSettingsSmoke {
     var state = PlaybackSettingsSnapshot()
     state.hasMedia = true
     state.audioGains = [-3, -2, -1, 1, 2, 3, 4, 5, 6, 7]
+    state.subtitleID = 1
+    state.subtitleText = "  Real subtitle  "
     model.receive(state)
+    precondition(model.subtitlePreviewText == "Real subtitle", "Live subtitle did not reach the preview")
+    state.subtitleText = "  \n"
+    model.receive(state)
+    precondition(model.subtitlePreviewText == "subtitle preview.", "A subtitle gap did not use the sample")
+    state.subtitleText = "Hidden subtitle"
+    state.subtitleVisible = false
+    model.receive(state)
+    precondition(model.subtitlePreviewText == "subtitle preview.", "Hidden subtitle leaked into the preview")
+    state.subtitleVisible = true
+    state.subtitleText = ""
+    model.receive(state)
+    var selectedStyle: Int?
+    model.perform = { if case .style(let id) = $0 { selectedStyle = id } }
+    model.cycleSubtitleStyle(-1)
+    precondition(selectedStyle == 5 && model.snapshot.subtitleStyle == 5, "Style cycling did not wrap and apply")
+    model.cycleSubtitleStyle(1)
+    precondition(selectedStyle == 0 && model.snapshot.subtitleStyle == 0, "Style cycling did not return to first")
     var sentGains: [Double]?
     model.perform = { if case .equalizer(let gains) = $0 { sentGains = gains } }
     model.gainBinding(1).wrappedValue = 8

@@ -17,6 +17,10 @@ struct PlaybackSettingsStyle: Identifiable {
   let id: Int
   let title: String
   let preview: NSImage
+  var fontName = "Helvetica"
+  var bold = false
+  var color = NSColor.white
+  var opaqueBackground = false
 }
 
 /// Presentation values only. SwiftUI never reads mpv or resolves files while laying out.
@@ -34,6 +38,7 @@ struct PlaybackSettingsSnapshot: Equatable {
   var subtitleID = 0
   var secondarySubtitleID = 0
   var subtitleStyle = 0
+  var subtitleText = ""
   var subtitleOverride = 0
   var subtitleDelay = 0.0
   var subtitleVisible = true
@@ -102,6 +107,22 @@ final class PlaybackSettingsModel: ObservableObject {
       for index in Self.audioBands[band] { self.snapshot.audioGains[index] = value.rounded() }
       self.perform(.equalizer(self.snapshot.audioGains))
     })
+  }
+
+  /// The player publishes the text already displayed by mpv; gaps use the sample.
+  var subtitlePreviewText: String {
+    let text = snapshot.subtitleText.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard snapshot.hasMedia, snapshot.subtitleID > 0, snapshot.subtitleVisible,
+          !snapshot.imageSubtitles, !text.isEmpty else { return "subtitle preview." }
+    return text
+  }
+
+  func cycleSubtitleStyle(_ direction: Int) {
+    guard !styles.isEmpty else { return }
+    let current = styles.firstIndex { $0.id == snapshot.subtitleStyle } ?? 0
+    let next = (current + direction % styles.count + styles.count) % styles.count
+    snapshot.subtitleStyle = styles[next].id
+    perform(.style(styles[next].id))
   }
 
   var subtitleTimingDescription: String {
@@ -284,41 +305,21 @@ struct PlaybackSettingsView: View {
     }
     Section { subtitleTiming }
     Section("Subtitle style") {
-      LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
-        ForEach(model.styles) { style in
-          Button {
-            model.snapshot.subtitleStyle = style.id
-            model.perform(.style(style.id))
-          } label: {
-            VStack(alignment: .leading, spacing: 8) {
-              GeometryReader { geometry in
-                Image(nsImage: style.preview)
-                  .resizable().scaledToFill()
-                  .frame(width: geometry.size.width, height: geometry.size.height)
-                  .clipped()
-              }
-              .frame(height: 78)
-              .clipShape(RoundedRectangle(cornerRadius: 7))
-              .accessibilityHidden(true)
-              HStack {
-                Text(style.title).lineLimit(1)
-                Spacer(minLength: 0)
-                Image(systemName: "checkmark.circle.fill")
-                  .opacity(model.snapshot.subtitleStyle == style.id ? 1 : 0)
-              }
-              .font(.caption.weight(.medium))
-            }
-            .frame(maxWidth: .infinity)
-            .padding(8)
-            .background(model.snapshot.subtitleStyle == style.id ? Color.accentColor.opacity(0.14) : Color(nsColor: .controlBackgroundColor).opacity(0.45),
-                        in: RoundedRectangle(cornerRadius: 11))
-            .overlay(RoundedRectangle(cornerRadius: 11)
-              .strokeBorder(model.snapshot.subtitleStyle == style.id ? Color.accentColor : Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1))
-          }
-          .buttonStyle(.plain)
-          .accessibilityLabel(style.title)
-          .accessibilityAddTraits(model.snapshot.subtitleStyle == style.id ? .isSelected : [])
-        }
+      HStack(spacing: 12) {
+        Button { model.cycleSubtitleStyle(-1) } label: { Image(systemName: "chevron.left") }
+          .buttonStyle(.borderless).accessibilityLabel("Previous subtitle style")
+        let style = model.styles.first { $0.id == model.snapshot.subtitleStyle }
+        Text(model.subtitlePreviewText)
+          .font(.custom(style?.fontName ?? "Helvetica", size: 20).weight(style?.bold == true ? .bold : .regular))
+          .foregroundStyle(Color(nsColor: style?.color ?? .white))
+          .padding(.horizontal, style?.opaqueBackground == true ? 4 : 0)
+          .background(style?.opaqueBackground == true ? Color.black : Color.clear)
+          .shadow(color: .black, radius: 1)
+          .frame(maxWidth: .infinity)
+          .accessibilityLabel("Subtitle preview")
+          .accessibilityValue(model.subtitlePreviewText)
+        Button { model.cycleSubtitleStyle(1) } label: { Image(systemName: "chevron.right") }
+          .buttonStyle(.borderless).accessibilityLabel("Next subtitle style")
       }
       .disabled(model.snapshot.imageSubtitles)
       if model.snapshot.imageSubtitles {

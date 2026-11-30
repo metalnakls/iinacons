@@ -27,9 +27,13 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
   private var deviceRefreshGeneration: UInt64 = 0
 
   private init() {
-    model = PlaybackSettingsModel(styles: SubtitleStyleID.allCases.map {
-      PlaybackSettingsStyle(id: $0.rawValue, title: $0 == .none ? "Embedded" : $0.localizedName,
-                            preview: Self.preview(for: $0))
+    model = PlaybackSettingsModel(styles: SubtitleStyleID.allCases.map { id in
+      let profile = SubtitleStyles.profile(for: id)
+      return PlaybackSettingsStyle(id: id.rawValue, title: id == .none ? "Embedded" : id.localizedName,
+                                   preview: Self.preview(for: id), fontName: profile?.font ?? "Helvetica",
+                                   bold: profile?.bold ?? false,
+                                   color: profile?.textColor.flatMap(NSColor.init(mpvColorString:)) ?? .white,
+                                   opaqueBackground: profile?.borderStyle == .opaqueBox)
     }, overrides: Preference.SubOverrideLevel.allCases.map {
       PlaybackSettingsChoice(id: $0.rawValue, title: $0.description)
     })
@@ -130,6 +134,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
       let names: [Notification.Name] = [
         .yinaTracklistChanged, .yinaVIDChanged, .yinaAIDChanged, .yinaSIDChanged,
         .yinaVideoEqualizerChanged, .yinaAFChanged, .yinaSubVisibilityChanged, .yinaSubDelayChanged,
+        .yinaSubtitleTextChanged,
         .yinaFileLoaded, .yinaPlayerStopped, .yinaPlayerShutdown,
       ]
       for name in names {
@@ -166,6 +171,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     snapshot.subtitleID = info.sid ?? 0
     snapshot.secondarySubtitleID = info.secondSid ?? 0
     snapshot.subtitleStyle = Preference.integer(for: .subStyle)
+    snapshot.subtitleText = player.subtitleText
     snapshot.subtitleOverride = Preference.integer(for: .subOverrideLevel)
     snapshot.subtitleDelay = info.subDelay
     snapshot.subtitleVisible = info.isSubVisible
