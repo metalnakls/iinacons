@@ -6,7 +6,7 @@ when the image stays at the same screen coordinates and size. Rotation uses the
 same cached display aspect ratio as the player window.
 
 Existing saved positions migrate when video geometry first becomes available.
-The controls remain draggable, including deliberate placement in a letterbox
+Only the playback row starts an OSC drag. Empty Quick Settings space consumes its own gestures. The controls remain draggable, including deliberate placement in a letterbox
 area, and remain constrained to the available viewport.
 
 `python3 other/tests/osc-geometry-smoke.py` exercises the production geometry,

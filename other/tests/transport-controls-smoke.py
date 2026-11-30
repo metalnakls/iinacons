@@ -241,7 +241,7 @@ content.addSubview(dragSurface)
 NSLayoutConstraint.activate([
   dragSurface.leadingAnchor.constraint(equalTo: content.leadingAnchor),
   dragSurface.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-  dragSurface.topAnchor.constraint(equalTo: content.topAnchor),
+  dragSurface.heightAnchor.constraint(equalToConstant: 40),
   dragSurface.bottomAnchor.constraint(equalTo: content.bottomAnchor),
 ])
 
@@ -282,6 +282,9 @@ for width in [285.0, 640.0, 900.0] {
   precondition(hit != nil && hit !== dragSurface, "The SwiftUI row must receive hits")
 }
 
+let settingsPoint = NSPoint(x: content.bounds.maxX - 2, y: content.bounds.maxY - 2)
+precondition(content.hitTest(content.convert(settingsPoint, to: wrapper)) === content,
+  "Empty settings space must consume the hit without dragging")
 let blankPoint = NSPoint(x: content.bounds.maxX - 2, y: content.bounds.midY)
 let blankEvent = NSEvent.mouseEvent(with: .leftMouseDown,
   location: content.convert(blankPoint, to: nil), modifierFlags: [], timestamp: 99,

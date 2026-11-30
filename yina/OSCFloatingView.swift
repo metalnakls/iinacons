@@ -27,7 +27,7 @@ private final class OSCFloatingContentView: NSView {
 
   override func hitTest(_ point: NSPoint) -> NSView? {
     guard let hit = super.hitTest(point) else { return nil }
-    guard hit !== self else { return dragSurface }
+
 
     var candidate: NSView? = hit
     while let view = candidate, view !== self {
@@ -36,8 +36,17 @@ private final class OSCFloatingContentView: NSView {
       }
       candidate = view.superview
     }
-    return dragSurface
+    if let dragSurface, dragSurface.bounds.contains(dragSurface.convert(point, from: superview)) {
+      return dragSurface
+    }
+    return self
   }
+
+  // Empty Quick Settings space consumes its own gestures.
+  override var mouseDownCanMoveWindow: Bool { false }
+  override func mouseDown(with event: NSEvent) {}
+  override func mouseDragged(with event: NSEvent) {}
+  override func mouseUp(with event: NSEvent) {}
 
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
     true
@@ -152,7 +161,7 @@ class OSCFloatingView: TranslucentView {
     dragSurface.translatesAutoresizingMaskIntoConstraints = false
     dragSurface.owner = self
     container.addSubview(dragSurface, positioned: .below, relativeTo: nil)
-    dragSurface.padding(.all)
+    dragSurface.padding(.horizontal(0), .bottom(0))
     container.dragSurface = dragSurface
 
     self.oscBottomView = TimeLabelOverflowedStackView()
@@ -163,6 +172,8 @@ class OSCFloatingView: TranslucentView {
     settingsStack.spacing = 0
     container.addSubview(settingsStack)
     settingsStack.addArrangedSubview(oscBottomView)
+    dragSurface.heightAnchor.constraint(equalTo: oscBottomView.heightAnchor,
+                                        constant: 2 * OSCDesignMetrics.floatingVerticalInset).isActive = true
     oscBottomView.widthAnchor.constraint(equalTo: settingsStack.widthAnchor).isActive = true
     settingsStack.padding(.vertical(OSCDesignMetrics.floatingVerticalInset))
     NSLayoutConstraint.activate([
