@@ -1,6 +1,19 @@
 # Native UI guide
 
-Use these steps for AppKit and SwiftUI interface changes.
+Read the owning feature guide and follow the input from its entry point to the rendered view. Update this map when an owner or verification command changes.
+
+## Where to make a change
+
+| Change | Owner | Focused verification |
+| --- | --- | --- |
+| What Play, Pause or a seek does | `PlayerCore` sends every input through `PlaybackTransport`. [Transport contract](playback-transport.md) | `other/tests/playback-transport-smoke.swift` |
+| What the playback button shows or announces | `PlaybackControls` publishes the transport state. One SwiftUI `PlaybackButton` renders it in the floating OSC, docked OSC and mini player. [PlaybackButton.swift](../yina/PlaybackButton.swift) | `python3 other/tests/osc-button-color-smoke.py` |
+| Playback material, foreground or motion | `PlaybackControlStyle` owns floating glass, foreground, seek rotation, arrow press feedback and visibility transitions. AppKit and SwiftUI use the same role. [PlaybackControlStyle.swift](../yina/PlaybackControlStyle.swift) · [HDR and display changes](playback-ui-hdr.md) | `python3 other/tests/osc-button-color-smoke.py` |
+| OSC sizing, placement or dragging | `OSCDesignMetrics` and the containing stack own spacing. `MainWindowController` reparents the transport, and `OSCFloatingView` routes hits to controls or the drag surface. [Positioning](osc-position.md) | `python3 other/tests/transport-controls-smoke.py` |
+| Visibility during a seek or buffering | `MainWindowController.seekStateDidChange` holds the OSC. `BufferIndicatorView` handles cache and remote waits. | `python3 other/tests/buffer-indicator-state-smoke.py` |
+| Quick Settings sections, EQ or track selection | `PlaybackSettingsModel` owns selection and the editable snapshot. `PlaybackSettingsWindowController` binds it to the active player. [Quick Settings](unified-settings.md) · [Track behavior](track-controls.md) | `other/tests/playback-settings-smoke.swift` |
+
+For example, change a seeking glyph once in `PlaybackButtonState.symbol`. To change its motion, edit `PlaybackControlStyle.seekActivity`. The control keeps its action, alignment, focus and accessibility identifier across playback states. Give a new recurring effect a semantic owner and map its Sketch Layer Style or Symbol Source to that role when maintaining the design. Preserve the settings chosen for the source material.
 
 ## Implementation steps
 
@@ -70,7 +83,7 @@ Use these steps for AppKit and SwiftUI interface changes.
   update only height when metrics change. AppKit owns the remaining dimension.
   Verify native blur and actual portrait playback together.
 
-- Playback controls, pause/seek OSD, time preview, buffering and information
+- Playback controls, time preview, buffering and information
   overlays share the playback display's HDR headroom. The floating and docked
   OSC hosts explicitly use dark Aqua so their foreground stays white over video
   in both system themes. Other semantic colors keep their light/dark appearance,
