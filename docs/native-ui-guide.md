@@ -18,7 +18,7 @@ Read the owning feature guide and follow the input from its entry point to the r
 
 Change a resting glyph in `PlaybackButtonState.Action.symbol`. The seeking branch of `PlaybackButtonGlyph` owns its circular progress view. The control keeps its action, alignment, focus and accessibility identifier across playback states. Give a new recurring effect a semantic owner and map its Sketch Layer Style or Symbol Source to that role when maintaining the design. Preserve the settings chosen for the source material.
 
-Holding Command while launching YINA or reopening it with no visible windows opens the newest playback-history entry through the History window’s usual playback and resume path. An explicit file open takes priority. An empty history uses the configured launch action.
+Holding Option while launching YINA or reopening it with no visible windows opens the newest playback-history entry through the History window’s usual playback and resume path. An explicit file open takes priority. An empty history uses the configured launch action.
 
 ## Implementation steps
 
