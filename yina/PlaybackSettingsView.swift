@@ -261,24 +261,12 @@ struct PlaybackSettingsView: View {
   @ViewBuilder private var audioSection: some View {
     Section { audioMenu }
     Section("Equalizer") {
-      HStack(alignment: .top, spacing: 4) {
+      Grid(horizontalSpacing: 12, verticalSpacing: 8) {
         ForEach(bandLabels.indices, id: \.self) { index in
-          VStack(spacing: 6) {
-            PlaybackSettingsRotaryControl(title: bandLabels[index],
-                                          identifier: "PlaybackSettingsTone\(bandLabels[index])",
-                                          value: model.gainBinding(index),
-                                          enabled: model.snapshot.hasMedia,
-                                          onEditingChanged: model.setEditing)
-              .frame(width: 32, height: 32)
-              .scaleEffect(2.2)
-              .frame(width: 76, height: 76)
-            Text(bandLabels[index]).font(.subheadline.weight(.medium))
-            Text("\(Int(model.gain(index).rounded()).formatted(.number.sign(strategy: .always()))) dB")
-              .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-          }
-          .frame(maxWidth: .infinity)
+          sliderRow(bandLabels[index], value: model.gainBinding(index), range: -12...12, unit: " dB")
         }
       }
+      .disabled(!model.snapshot.hasMedia)
       Button("Reset", action: model.resetAudio).disabled(!model.snapshot.hasMedia)
     }
   }
@@ -383,8 +371,9 @@ struct PlaybackSettingsView: View {
   private func sliderRow(_ label: String, value: Binding<Double>, range: ClosedRange<Double>, unit: String) -> some View {
     GridRow {
       Text(label).gridColumnAlignment(.leading)
-      Slider(value: value, in: range, onEditingChanged: model.setEditing) { Text(label) }
+      Slider(value: value, in: range, step: 1, onEditingChanged: model.setEditing) { Text(label) }
         .labelsHidden()
+        .accessibilityValue("\(Int(value.wrappedValue.rounded()))\(unit)")
       // Reserve the actual widest formatted value, rather than letting the value
       // determine the slider/window width during an edit. No invented width metric.
       Text("−100\(unit)").hidden()
@@ -460,91 +449,5 @@ struct PlaybackSettingsView: View {
       }
     }
     .disabled(!model.snapshot.hasMedia || tracks.isEmpty)
-  }
-}
-
-/// AppKit supplies the dial, focus ring, and accessibility value. Edits are
-/// bracketed so delayed mpv snapshots cannot move a dial during interaction;
-/// arrow keys adjust the gain in whole decibels.
-@MainActor
-final class PlaybackSettingsRotarySlider: NSSlider {
-  var editingChanged: (Bool) -> Void = { _ in }
-  private(set) var isEditing = false
-
-  override func mouseDown(with event: NSEvent) {
-    guard isEnabled else { return }
-    isEditing = true
-    editingChanged(true)
-    defer { isEditing = false; editingChanged(false) }
-    super.mouseDown(with: event)
-  }
-
-  override func keyDown(with event: NSEvent) {
-    guard isEnabled,
-          event.modifierFlags.intersection([.command, .control, .option]).isEmpty else {
-      super.keyDown(with: event)
-      return
-    }
-    isEditing = true
-    editingChanged(true)
-    defer { isEditing = false; editingChanged(false) }
-    // Circular NSSlider does not step for arrow keys on every macOS release.
-    // Keep the native control and focus ring, while making a focused dial
-    // operable by keyboard in one-decibel increments.
-    let step: Double
-    switch event.keyCode {
-    case 123, 125: step = -1 // Left, Down
-    case 124, 126: step = 1  // Right, Up
-    default:
-      super.keyDown(with: event)
-      return
-    }
-    doubleValue = min(maxValue, max(minValue, doubleValue.rounded() + step))
-    sendAction(action, to: target)
-  }
-}
-
-@MainActor
-struct PlaybackSettingsRotaryControl: NSViewRepresentable {
-  let title: String
-  let identifier: String
-  @Binding var value: Double
-  let enabled: Bool
-  let onEditingChanged: (Bool) -> Void
-
-  func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-  func makeNSView(context: Context) -> PlaybackSettingsRotarySlider {
-    let slider = PlaybackSettingsRotarySlider()
-    slider.sliderType = .circular
-    slider.controlSize = .large
-    slider.minValue = -12
-    slider.maxValue = 12
-    slider.isContinuous = true
-    slider.target = context.coordinator
-    slider.action = #selector(Coordinator.changed(_:))
-    slider.setAccessibilityIdentifier(identifier)
-    slider.setAccessibilityLabel(title)
-    slider.setAccessibilityHelp("Adjust from −12 to +12 decibels. Zero leaves this range unchanged.")
-    slider.editingChanged = onEditingChanged
-    return slider
-  }
-
-  func updateNSView(_ slider: PlaybackSettingsRotarySlider, context: Context) {
-    context.coordinator.parent = self
-    slider.editingChanged = onEditingChanged
-    slider.isEnabled = enabled
-    if !slider.isEditing { slider.doubleValue = value }
-  }
-
-  @MainActor final class Coordinator: NSObject {
-    var parent: PlaybackSettingsRotaryControl
-    init(_ parent: PlaybackSettingsRotaryControl) { self.parent = parent }
-
-    @objc func changed(_ sender: NSSlider) {
-      let rounded = sender.doubleValue.rounded()
-      sender.doubleValue = rounded
-      parent.value = rounded
-    }
   }
 }

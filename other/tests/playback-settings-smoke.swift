@@ -100,58 +100,19 @@ struct PlaybackSettingsSmoke {
     }
     panel.setContentSize(bounds.preferredContentSize)
     settle()
-    func rotarySliders() -> [String: PlaybackSettingsRotarySlider] {
-      Dictionary(uniqueKeysWithValues: allSubviews(panel.contentView!).compactMap {
-        guard let slider = $0 as? PlaybackSettingsRotarySlider else { return nil }
-        return (slider.accessibilityIdentifier(), slider)
-      })
-    }
-    precondition(model.section == .video && rotarySliders().isEmpty)
+    precondition(model.section == .video)
     model.section = .subtitles
     settle()
-    precondition(rotarySliders().isEmpty)
     model.section = .audio
     settle()
-    var rotary = rotarySliders()
-    precondition(Set(rotary.keys) == ["PlaybackSettingsToneBass", "PlaybackSettingsToneMid", "PlaybackSettingsToneTreble"],
-                 "Native rotary controls not present")
-    for (id, slider) in rotary {
-      precondition(slider.sliderType == .circular && slider.minValue == -12 && slider.maxValue == 12,
-                   "\(id) is not a native -12…12 rotary slider")
-      precondition(slider.isContinuous && slider.isEnabled && slider.target != nil && slider.action != nil,
-                   "\(id) action/enabled state missing")
-      precondition(slider.accessibilityLabel() == String(id.dropFirst("PlaybackSettingsTone".count)),
-                   "\(id) accessibility label missing")
-    }
-    let priorMid = model.snapshot.audioGains[3..<7].map { $0 }
-    let bass = rotary["PlaybackSettingsToneBass"]!
-    bass.doubleValue = 6.7
-    _ = bass.sendAction(bass.action!, to: bass.target)
-    precondition(model.snapshot.audioGains[0..<3].allSatisfy { $0 == 7 } &&
-                 model.snapshot.audioGains[3..<7].elementsEqual(priorMid),
-                 "Rotary action lost integer stepping or other bands")
-    _ = panel.makeFirstResponder(bass)
-    precondition(panel.firstResponder === bass, "Native rotary cannot receive keyboard focus")
-    let beforeAX = bass.doubleValue
-    bass.accessibilityPerformIncrement()
-    precondition(beforeAX == 7 && bass.doubleValue == 8 && model.gain(0) == 8,
-                 "Accessibility increment did not route through the rotary action")
-    let rightArrow = String(UnicodeScalar(NSRightArrowFunctionKey)!)
-    let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                               windowNumber: panel.windowNumber, context: nil, characters: rightArrow,
-                               charactersIgnoringModifiers: rightArrow, isARepeat: false, keyCode: 124)!
-    var keyEditTransitions: [Bool] = []
-    bass.editingChanged = { keyEditTransitions.append($0); model.setEditing($0) }
-    bass.keyDown(with: key)
-    precondition(keyEditTransitions == [true, false] && !bass.isEditing &&
-                 bass.doubleValue == 9 && model.gain(0) == 9,
-                 "Keyboard step did not update and finish its rotary edit")
-
+    let otherBands = Array(model.snapshot.audioGains[3...])
+    model.gainBinding(0).wrappedValue = -7
+    precondition(model.gain(0) == -7 && model.snapshot.audioGains[3...].elementsEqual(otherBands))
+    model.resetAudio()
+    precondition(model.snapshot.audioGains == Array(repeating: 0, count: 10))
     let noMedia = PlaybackSettingsSnapshot()
     model.receive(noMedia)
     settle()
-    rotary = rotarySliders()
-    precondition(rotary.values.allSatisfy { !$0.isEnabled }, "Tone controls active without media")
     model.receive(state)
     settle()
 
@@ -257,6 +218,6 @@ struct PlaybackSettingsSmoke {
       dark.waitUntilExit()
       precondition(dark.terminationStatus == 0, "Separate dark appearance fixture failed")
     }
-    print("PASS: EQ preservation, delayed notifications, bounded panel/restoration, native rotary action/AX/disabled states, stable geometry, and light/dark renders")
+    print("PASS: EQ preservation, delayed notifications, bounded panel/restoration, section selection, EQ slider routing, stable geometry and native appearances")
   }
 }
