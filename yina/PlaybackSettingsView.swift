@@ -587,7 +587,6 @@ struct PlaybackSettingsCards: View {
 
   private var cards: some View {
     VStack(spacing: 8) {
-      SubtitleStyleSelector(model: model).frame(height: 44)
       timing
       HStack(alignment: .top, spacing: 8) {
         VStack(spacing: 6) {
