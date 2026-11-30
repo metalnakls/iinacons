@@ -14,15 +14,9 @@ struct PlaybackSettingsSmoke {
     precondition(!NSScreen.screens.isEmpty,
                  "Run this native panel fixture with WindowServer access; restoration checks require a display")
     NSApp.appearance = NSAppearance(named: darkRender ? .darkAqua : .aqua)
-    let sample = NSImage(size: NSSize(width: 320, height: 180), flipped: false) { rect in
-      NSGradient(starting: .darkGray, ending: .black)!.draw(in: rect, angle: -90)
-      NSAttributedString(string: "Aa", attributes: [.foregroundColor: NSColor.white,
-                         .font: NSFont.systemFont(ofSize: 42)]).draw(at: NSPoint(x: 130, y: 65))
-      return true
-    }
     let titles = ["Bitchy", "Classic Yellow", "White on Black", "Netflix", "Beefy", "Embedded"]
     let model = PlaybackSettingsModel(styles: titles.enumerated().map {
-      PlaybackSettingsStyle(id: $0.offset, title: $0.element, preview: sample)
+      PlaybackSettingsStyle(id: $0.offset, title: $0.element)
     }, overrides: [PlaybackSettingsChoice(id: 0, title: "No")])
     for _ in 0..<40 { model.audioLevels.append(decibels: -20) }
     model.audioLevels.append(decibels: -.infinity)
@@ -34,33 +28,6 @@ struct PlaybackSettingsSmoke {
     state.hasMedia = true
     state.audioGains = [-3, -2, -1, 1, 2, 3, 4, 5, 6, 7]
     state.subtitleID = 1
-    state.subtitleCodec = "subrip"
-    precondition(state.canMoveNativeSubtitle)
-    for codec in ["ass", "ssa", "dvd_subtitle", "hdmv_pgs_subtitle"] {
-      state.subtitleCodec = codec
-      precondition(!state.canMoveNativeSubtitle)
-    }
-    state.subtitleCodec = "subrip"
-    state.subtitleText = "  Real subtitle  "
-    model.receive(state)
-    precondition(model.subtitlePreviewText == "Real subtitle", "Live subtitle did not reach the preview")
-    state.subtitleCodec = "subrip"
-    precondition(state.canMoveNativeSubtitle)
-    for codec in ["ass", "ssa", "dvd_subtitle", "hdmv_pgs_subtitle"] {
-      state.subtitleCodec = codec
-      precondition(!state.canMoveNativeSubtitle)
-    }
-    state.subtitleCodec = "subrip"
-    state.subtitleText = "  \n"
-    model.receive(state)
-    precondition(model.subtitlePreviewText == "subtitle preview.", "A subtitle gap did not use the sample")
-    state.subtitleText = "Hidden subtitle"
-    state.subtitleVisible = false
-    precondition(!state.canMoveNativeSubtitle)
-    model.receive(state)
-    precondition(model.subtitlePreviewText == "subtitle preview.", "Hidden subtitle leaked into the preview")
-    state.subtitleVisible = true
-    state.subtitleText = ""
     model.receive(state)
     var selectedStyle: Int?
     model.perform = { if case .style(let id) = $0 { selectedStyle = id } }
@@ -107,34 +74,24 @@ struct PlaybackSettingsSmoke {
     let cardHost = NSHostingView(rootView: PlaybackSettingsCards(model: model))
     cardHost.frame = NSRect(x: 150, y: 40, width: 600, height: 540)
     playerWindow.contentView!.addSubview(cardHost)
-    var reportedRow: NSView?
-    model.subtitleRowMoved = { reportedRow = $0 }
     cardHost.layoutSubtreeIfNeeded()
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
     cardHost.layoutSubtreeIfNeeded()
-    guard let subtitleRow = reportedRow else { fatalError("Subtitle row did not report its geometry") }
-    let subtitleRect = subtitleRow.convert(subtitleRow.bounds, to: playerWindow.contentView)
-    precondition(subtitleRect.height > 0 && subtitleRect.midY > 40 && subtitleRect.midY < 580,
-                 "Subtitle row is outside the visible settings host")
     let trackScrolls = allSubviews(cardHost).compactMap { $0 as? NSScrollView }.filter {
       $0.horizontalScrollElasticity == .none && !$0.usesPredominantAxisScrolling
     }
     precondition(trackScrolls.count >= 3, "All three track cards must accept diagonal input")
-    precondition(subtitleRow.enclosingScrollView == nil, "The settings grid must not scroll")
+    precondition(trackScrolls.allSatisfy { $0.enclosingScrollView == nil }, "The settings grid must not scroll")
     for height in [405.0, 330, 540] {
       cardHost.setFrameSize(NSSize(width: 600, height: height))
       cardHost.layoutSubtreeIfNeeded()
       RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
       cardHost.layoutSubtreeIfNeeded()
-      let row = subtitleRow.convert(subtitleRow.bounds, to: cardHost)
-      precondition(cardHost.bounds.contains(row), "Top subtitle row clipped at height \(height): \(row)")
       for list in trackScrolls {
         precondition(cardHost.bounds.contains(list.convert(list.bounds, to: cardHost)), "Track list clipped")
       }
     }
-    print("subtitle-row-y=\(subtitleRect.midY)")
     precondition(!playerWindow.isVisible, "The geometry check must not show a window")
-    model.subtitleRowMoved = { _ in }
     playerWindow.close()
 
     let panel = PlaybackSettingsPanel(model: model)

@@ -50,11 +50,6 @@ struct PlaybackSettingsAudioDevice: Identifiable, Equatable {
 struct PlaybackSettingsStyle: Identifiable {
   let id: Int
   let title: String
-  let preview: NSImage
-  var fontName = "Helvetica"
-  var bold = false
-  var color = NSColor.white
-  var opaqueBackground = false
 }
 
 /// Presentation values only. SwiftUI never reads mpv or resolves files while laying out.
@@ -72,16 +67,10 @@ struct PlaybackSettingsSnapshot: Equatable {
   var subtitleID = 0
   var secondarySubtitleID = 0
   var subtitleStyle = 0
-  var subtitleText = ""
   var subtitleOverride = 0
   var subtitleDelay = 0.0
   var subtitleVisible = true
   var imageSubtitles = false
-  var subtitleCodec: String?
-  var canMoveNativeSubtitle: Bool {
-    hasMedia && subtitleVisible && subtitleID > 0 && !imageSubtitles &&
-      ["subrip", "srt", "text", "mov_text"].contains(subtitleCodec ?? "")
-  }
   var hdrEnabled = false
   var hdrAvailable = false
   var hdrHeadroom: CGFloat = 1
@@ -102,8 +91,6 @@ final class PlaybackSettingsModel: ObservableObject {
   @Published var section = PlaybackSettingsTrackKind.video
   var dismiss: () -> Void = {}
   let audioLevels = PlaybackAudioLevels()
-  var subtitleRowMoved: (NSView) -> Void = { _ in }
-  @Published var nativeSubtitlePositioned = false
   @Published var snapshot = PlaybackSettingsSnapshot()
   let styles: [PlaybackSettingsStyle]
   let overrides: [PlaybackSettingsChoice]
@@ -153,14 +140,6 @@ final class PlaybackSettingsModel: ObservableObject {
       for index in Self.audioBands[band] { self.snapshot.audioGains[index] = value.rounded() }
       self.perform(.equalizer(self.snapshot.audioGains))
     })
-  }
-
-  /// The player publishes the text already displayed by mpv; gaps use the sample.
-  var subtitlePreviewText: String {
-    let text = snapshot.subtitleText.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard snapshot.hasMedia, snapshot.subtitleID > 0, snapshot.subtitleVisible,
-          !snapshot.imageSubtitles, !text.isEmpty else { return "subtitle preview." }
-    return text
   }
 
   func cycleSubtitleStyle(_ direction: Int) {
@@ -351,23 +330,7 @@ struct PlaybackSettingsView: View {
     }
     Section { subtitleTiming }
     Section("Subtitle style") {
-      HStack(spacing: 12) {
-        Button { model.cycleSubtitleStyle(-1) } label: { Image(systemName: "chevron.left") }
-          .buttonStyle(.borderless).accessibilityLabel("Previous subtitle style")
-        let style = model.styles.first { $0.id == model.snapshot.subtitleStyle }
-        Text(model.subtitlePreviewText)
-          .font(.custom(style?.fontName ?? "Helvetica", size: 20).weight(style?.bold == true ? .bold : .regular))
-          .foregroundStyle(Color(nsColor: style?.color ?? .white))
-          .padding(.horizontal, style?.opaqueBackground == true ? 4 : 0)
-          .background(style?.opaqueBackground == true ? Color.black : Color.clear)
-          .shadow(color: .black, radius: 1)
-          .frame(maxWidth: .infinity)
-          .accessibilityLabel("Subtitle preview")
-          .accessibilityValue(model.subtitlePreviewText)
-        Button { model.cycleSubtitleStyle(1) } label: { Image(systemName: "chevron.right") }
-          .buttonStyle(.borderless).accessibilityLabel("Next subtitle style")
-      }
-      .disabled(model.snapshot.imageSubtitles)
+      SubtitleStyleSelector(model: model)
       if model.snapshot.imageSubtitles {
         Text("Image subtitles use their embedded appearance.")
           .font(.caption).foregroundStyle(.secondary)
@@ -578,28 +541,6 @@ struct PlaybackSettingsCards: View {
     }.padding(12).frame(width: cardWidth, height: 66))
   }
 
-  private var subtitlePreview: some View {
-    let style = model.styles.first { $0.id == model.snapshot.subtitleStyle }
-    return HStack(spacing: 8) {
-      Button { model.cycleSubtitleStyle(-1) } label: { Image(systemName: "chevron.left").frame(width: 24, height: 30).contentShape(Rectangle()) }
-        .accessibilityLabel("Previous subtitle style")
-      Text(model.subtitlePreviewText)
-        .opacity(model.nativeSubtitlePositioned && !model.snapshot.subtitleText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.snapshot.canMoveNativeSubtitle ? 0 : 1)
-        .font(.custom(style?.fontName ?? "Helvetica", size: 20).weight(style?.bold == true ? .bold : .regular))
-        .foregroundStyle(Color(nsColor: style?.color ?? .white))
-        .padding(.horizontal, style?.opaqueBackground == true ? 4 : 0)
-        .background(style?.opaqueBackground == true ? Color.black : Color.clear)
-        .shadow(color: .black, radius: 1)
-        .lineLimit(2).multilineTextAlignment(.center)
-        .accessibilityLabel("Subtitle preview")
-      Button { model.cycleSubtitleStyle(1) } label: { Image(systemName: "chevron.right").frame(width: 24, height: 30).contentShape(Rectangle()) }
-        .accessibilityLabel("Next subtitle style")
-    }.buttonStyle(.plain).frame(height: 44).disabled(model.snapshot.imageSubtitles)
-      .background(GeometryReader { geometry in
-        SubtitleRowGeometry(frameInWindow: geometry.frame(in: .global), report: model.subtitleRowMoved)
-      })
-  }
-
   private var timing: some View {
     bubble(VStack(alignment: .leading, spacing: 8) {
       HStack { Text("Subtitle timing"); Spacer(); Text(model.subtitleTimingDescription).monospacedDigit().foregroundStyle(.secondary) }
@@ -646,7 +587,7 @@ struct PlaybackSettingsCards: View {
 
   private var cards: some View {
     VStack(spacing: 8) {
-      subtitlePreview
+      SubtitleStyleSelector(model: model).frame(height: 44)
       timing
       HStack(alignment: .top, spacing: 8) {
         VStack(spacing: 6) {
@@ -719,30 +660,18 @@ private struct TrackScrollAxis: NSViewRepresentable {
   func updateNSView(_ view: Probe, context: Context) {}
 }
 
-/// Reports the actual row in the player window as SwiftUI lays it out.
-private struct SubtitleRowGeometry: NSViewRepresentable {
-  let frameInWindow: CGRect
-  let report: (NSView) -> Void
-  func makeNSView(context: Context) -> RowView {
-    let view = RowView()
-    view.report = report
-    return view
-  }
-  func updateNSView(_ view: RowView, context: Context) {
-    view.report = report
-    DispatchQueue.main.async { [weak view] in
-      if let view { view.report(view) }
+private struct SubtitleStyleSelector: View {
+  @ObservedObject var model: PlaybackSettingsModel
+
+  var body: some View {
+    HStack(spacing: 8) {
+      Button { model.cycleSubtitleStyle(-1) } label: { Image(systemName: "chevron.left") }
+        .accessibilityLabel("Previous subtitle style")
+      Text(model.styles.first { $0.id == model.snapshot.subtitleStyle }?.title ?? "Embedded")
+      Button { model.cycleSubtitleStyle(1) } label: { Image(systemName: "chevron.right") }
+        .accessibilityLabel("Next subtitle style")
     }
-  }
-  final class RowView: NSView {
-    var report: (NSView) -> Void = { _ in }
-    override func layout() {
-      super.layout()
-      report(self)
-    }
-    override func viewDidMoveToWindow() {
-      super.viewDidMoveToWindow()
-      report(self)
-    }
+    .buttonStyle(.borderless)
+    .disabled(model.snapshot.imageSubtitles)
   }
 }
