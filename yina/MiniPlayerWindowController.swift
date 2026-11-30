@@ -223,7 +223,9 @@ class MiniPlayerWindowController: PlayerWindowController, NSPopoverDelegate {
     self.toggleAlbumArtButton = NSButton(image: .sf("photo")!, target: self, action: #selector(toggleVideoView))
     syncButtonStatus()
 
-    let iconButtons: [NSButton] = [playButton, prevBtn, nextBtn, togglePlaylistButton, toggleAlbumArtButton]
+    playButton.rootView.placement = .miniPlayer
+    controlView.addSubview(playButton)
+    let iconButtons: [NSButton] = [prevBtn, nextBtn, togglePlaylistButton, toggleAlbumArtButton]
     iconButtons.forEach { button in
       button.translatesAutoresizingMaskIntoConstraints = false
       button.bezelStyle = .shadowlessSquare
@@ -234,9 +236,9 @@ class MiniPlayerWindowController: PlayerWindowController, NSPopoverDelegate {
       controlView.addSubview(button)
     }
 
-    playButton.size(width: 28, height: 28)
-    nextBtn.size(width: 28, height: 28)
-    prevBtn.size(width: 28, height: 28)
+    let transportSide = PlaybackControlStyle.miniPlayerButtonSide
+    nextBtn.size(width: transportSide, height: transportSide)
+    prevBtn.size(width: transportSide, height: transportSide)
     togglePlaylistButton.size(width: 18, height: 18)
     toggleAlbumArtButton.size(width: 18, height: 18)
 

@@ -3,252 +3,16 @@
 //  yina
 //
 
-import CoreImage
 //  Created by Hechen Li on 2026-06-09.
 //  Copyright © 2026 lhc. All rights reserved.
 //
 
-/// Button used by the floating OSC so AppKit keeps the native tracking path active.
-class OSCButton: NSButton {
-  enum Role {
-    case standard
-    case transport
-    case primary
+import CoreImage
+import SwiftUI
 
-    var floatingSize: CGFloat {
-      switch self {
-      case .standard: 24
-      case .transport: 32
-      case .primary: 48
-      }
-    }
-  }
-
-  private var originalImageScaling: NSImageScaling?
-  private var originalImagePosition: NSControl.ImagePosition?
-  private var originalBezelStyle: NSButton.BezelStyle?
-  private var originalIsBordered: Bool?
-  private var originalBorderShape: NSControl.BorderShape?
-  private var originalControlSize: NSControl.ControlSize?
-  private var originalSymbolConfiguration: NSImage.SymbolConfiguration?
-  private var usesNativeBezel = false
-  private var originalContentTintColor: NSColor?
-  private var originalConstraintSizes: [ObjectIdentifier: CGFloat] = [:]
-  private var usesQuickTimeStyle = false
-  var extendedDynamicRangeHeadroom: CGFloat = 1 {
-    didSet {
-      if usesNativeBezel {
-        contentTintColor = extendedDynamicRangeHeadroom > 1
-          ? OSCExtendedDynamicRange.color(.white, headroom: extendedDynamicRangeHeadroom) : .white
-      } else if usesQuickTimeStyle {
-        contentTintColor = extendedDynamicRangeHeadroom > 1
-          ? OSCExtendedDynamicRange.color(.white, headroom: extendedDynamicRangeHeadroom)
-          : .white
-      }
-      needsDisplay = true
-    }
-  }
-  private var isPressed = false
-  @objc dynamic private var visualScale: CGFloat = 1 {
-    didSet { needsDisplay = true }
-  }
-
-  override class func defaultAnimation(forKey key: NSAnimatablePropertyKey) -> Any? {
-    if key == "visualScale" {
-      return CABasicAnimation()
-    }
-    return super.defaultAnimation(forKey: key)
-  }
-
-  func setQuickTimeStyle(_ enabled: Bool, role: Role = .standard) {
-    if originalImageScaling == nil {
-      originalImageScaling = imageScaling
-      originalImagePosition = imagePosition
-      originalBezelStyle = bezelStyle
-      originalIsBordered = isBordered
-      originalBorderShape = borderShape
-      originalControlSize = controlSize
-      originalSymbolConfiguration = symbolConfiguration
-      originalContentTintColor = contentTintColor
-    }
-
-    usesQuickTimeStyle = enabled
-    usesNativeBezel = enabled && role == .standard
-    if enabled {
-      imagePosition = .imageOnly
-      imageScaling = .scaleProportionallyDown
-      bezelStyle = usesNativeBezel ? .glass : .shadowlessSquare
-      isBordered = usesNativeBezel
-      if usesNativeBezel {
-        controlSize = .large
-        borderShape = .circle
-        symbolConfiguration = .init(scale: .large)
-      }
-      if usesNativeBezel {
-        contentTintColor = extendedDynamicRangeHeadroom > 1
-          ? OSCExtendedDynamicRange.color(.white, headroom: extendedDynamicRangeHeadroom) : .white
-      } else {
-        contentTintColor = extendedDynamicRangeHeadroom > 1
-          ? OSCExtendedDynamicRange.color(.white, headroom: extendedDynamicRangeHeadroom)
-          : .white
-      }
-    } else {
-      imagePosition = originalImagePosition!
-      imageScaling = originalImageScaling!
-      bezelStyle = originalBezelStyle!
-      isBordered = originalIsBordered!
-      borderShape = originalBorderShape!
-      controlSize = originalControlSize!
-      symbolConfiguration = originalSymbolConfiguration
-      contentTintColor = originalContentTintColor
-      setPressed(false)
-    }
-
-    // Fix both dimensions at the native bezel's fitting size. Releasing these
-    // constraints lets the button absorb the timeline's remaining width.
-    let fitting = intrinsicContentSize
-    let nativeSide = max(fitting.width, fitting.height)
-    let side = usesNativeBezel && nativeSide.isFinite && nativeSide > 0
-      ? nativeSide : role.floatingSize
-    for constraint in constraints where (constraint.firstItem as? NSButton) === self {
-      guard constraint.secondItem == nil,
-            constraint.firstAttribute == .width || constraint.firstAttribute == .height else { continue }
-      let key = ObjectIdentifier(constraint)
-      if originalConstraintSizes[key] == nil {
-        originalConstraintSizes[key] = constraint.constant
-      }
-      constraint.constant = enabled ? side : originalConstraintSizes[key]!
-    }
-  }
-
-  override func mouseDown(with event: NSEvent) {
-    if usesQuickTimeStyle && !usesNativeBezel {
-      setPressed(true)
-      super.mouseDown(with: event)
-      setPressed(false)
-      return
-    }
-    super.mouseDown(with: event)
-  }
-
-  override func draw(_ dirtyRect: NSRect) {
-    guard usesQuickTimeStyle else {
-      super.draw(dirtyRect)
-      return
-    }
-    if usesNativeBezel {
-      super.draw(dirtyRect)
-      // Give the glass button glyph the same explicit white foreground pass
-      // as transport icons, using AppKit's image rect and retaining the native
-      // bezel, tracking, hover and focus handling.
-      if imagePosition != .noImage, isEnabled, let image, let cell = cell as? NSButtonCell {
-        drawExtendedDynamicRangeImage(image, in: cell.imageRect(forBounds: bounds))
-      }
-      return
-    }
-    NSGraphicsContext.saveGraphicsState()
-    if visualScale != 1 {
-      let transform = NSAffineTransform()
-      transform.translateX(by: bounds.midX, yBy: bounds.midY)
-      transform.scale(by: visualScale)
-      transform.translateX(by: -bounds.midX, yBy: -bounds.midY)
-      transform.concat()
-    }
-    if imagePosition != .noImage, extendedDynamicRangeHeadroom > 1, let image {
-      drawExtendedDynamicRangeImage(image)
-    } else {
-      super.draw(dirtyRect)
-    }
-    NSGraphicsContext.restoreGraphicsState()
-  }
-
-  private func drawExtendedDynamicRangeImage(_ image: NSImage, in nativeRect: NSRect? = nil) {
-    let imageSize = image.size
-    guard imageSize.width > 0, imageSize.height > 0 else { return }
-    let scale = min(1, bounds.width / imageSize.width, bounds.height / imageSize.height)
-    let drawSize = NSSize(width: imageSize.width * scale, height: imageSize.height * scale)
-    let imageRect = nativeRect ?? NSRect(x: bounds.midX - drawSize.width / 2,
-                           y: bounds.midY - drawSize.height / 2,
-                           width: drawSize.width, height: drawSize.height)
-    guard !imageRect.isEmpty, let context = NSGraphicsContext.current?.cgContext else { return }
-    NSGraphicsContext.saveGraphicsState()
-    // Isolate the symbol alpha so sourceAtop never paints the glass background.
-    context.beginTransparencyLayer(auxiliaryInfo: nil)
-    image.draw(in: imageRect, from: .zero, operation: .sourceOver, fraction: 1,
-               respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high])
-    OSCExtendedDynamicRange.color(.white, headroom: extendedDynamicRangeHeadroom).setFill()
-    imageRect.fill(using: .sourceAtop)
-    context.endTransparencyLayer()
-    NSGraphicsContext.restoreGraphicsState()
-  }
-
-  private func setPressed(_ pressed: Bool) {
-    guard isPressed != pressed else { return }
-    isPressed = pressed
-    highlight(pressed)
-    let scale: CGFloat = pressed ? 0.94 : 1
-    guard !Preference.bool(for: .disableAnimations) else {
-      visualScale = scale
-      return
-    }
-    NSAnimationContext.runAnimationGroup { context in
-      context.duration = pressed ? 0.1 : 0.15
-      context.timingFunction = CAMediaTimingFunction(name: pressed ? .easeInEaseOut : .easeOut)
-      animator().visualScale = scale
-    }
-  }
-}
-
-/// Seeking replaces the glyph inside the transport button without changing its stack footprint.
-final class PlaybackButton: OSCButton {
-  private final class Spinner: NSProgressIndicator {
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-  }
-
-  private lazy var spinner: NSProgressIndicator = {
-    let view = Spinner()
-    view.style = .spinning
-    view.controlSize = .small
-    view.isDisplayedWhenStopped = false
-    view.translatesAutoresizingMaskIntoConstraints = false
-    view.setAccessibilityElement(false)
-    addSubview(view)
-    NSLayoutConstraint.activate([
-      view.centerXAnchor.constraint(equalTo: centerXAnchor),
-      view.centerYAnchor.constraint(equalTo: centerYAnchor),
-    ])
-    return view
-  }()
-  private var restingImagePosition: NSControl.ImagePosition?
-  private var restingTitle = ""
-
-  func setSeeking(_ seeking: Bool) {
-    guard seeking != (restingImagePosition != nil) else { return }
-    if seeking {
-      restingImagePosition = imagePosition
-      restingTitle = title
-      title = ""
-      imagePosition = .noImage
-      spinner.startAnimation(nil)
-    } else if let position = restingImagePosition {
-      spinner.stopAnimation(nil)
-      title = restingTitle
-      imagePosition = position
-      restingImagePosition = nil
-    }
-    needsDisplay = true
-  }
-
-  override func setQuickTimeStyle(_ enabled: Bool, role: Role = .standard) {
-    // Measure the native bezel with the play/pause image even during a seek.
-    if let position = restingImagePosition { imagePosition = position }
-    super.setQuickTimeStyle(enabled, role: role)
-    if restingImagePosition != nil {
-      restingImagePosition = imagePosition
-      imagePosition = .noImage
-    }
-  }
-}
+// The drag surface yields both to AppKit controls and to native events inside SwiftUI hosts.
+private protocol HostedOSCContent {}
+extension NSHostingView: HostedOSCContent {}
 
 private final class OSCFloatingContentView: NSView {
   weak var dragSurface: NSView?
@@ -267,8 +31,7 @@ private final class OSCFloatingContentView: NSView {
 
     var candidate: NSView? = hit
     while let view = candidate, view !== self {
-      if view is PlaybackSettingsHostingView { return hit }
-      if view is NSControl {
+      if view is HostedOSCContent || view is NSControl {
         return hit
       }
       candidate = view.superview
@@ -337,9 +100,6 @@ class OSCFloatingView: TranslucentView {
   /// Fallback height used for clamping before the bar has been laid out.
   private static let assumedHeight: CGFloat = 40
 
-  static var hiddenBlurRadius: CGFloat {
-    CGFloat(min(max(Preference.float(for: .oscDissolveBlurRadius), 0), 48))
-  }
   private static let dissolveAnimationKey = "oscDissolveBlur"
   private static let dissolveFilterName = "oscDissolve"
   private static let dissolveRadiusKeyPath = "filters.\(dissolveFilterName).inputRadius"
@@ -410,7 +170,7 @@ class OSCFloatingView: TranslucentView {
     container.addSubview(settingsStack)
     settingsStack.addArrangedSubview(oscBottomView)
     oscBottomView.widthAnchor.constraint(equalTo: settingsStack.widthAnchor).isActive = true
-    settingsStack.padding(.vertical(8))
+    settingsStack.padding(.vertical(OSCDesignMetrics.floatingVerticalInset))
     NSLayoutConstraint.activate([
       settingsStack.leadingAnchor.constraint(equalTo: container.layoutMarginsGuide.leadingAnchor),
       settingsStack.trailingAnchor.constraint(equalTo: container.layoutMarginsGuide.trailingAnchor),
@@ -426,7 +186,7 @@ class OSCFloatingView: TranslucentView {
 
   override func setStyle(_ newStyle: TranslucentView.Style, force: Bool = false) {
     super.setStyle(.liquidGlass, force: force)
-    (container as? NSGlassEffectView)?.style = .clear
+    (container as? NSGlassEffectView)?.style = PlaybackControlStyle.floatingGlass.appKit
   }
 
   /// Sets the starting blur without animation. Used only while the OSC is fully transparent.

@@ -43,9 +43,10 @@ import AppKit
     precondition(floatingOSC.contains("prefersUnfilteredVisibleAppearance"))
     precondition(floatingOSC.contains("ensureDissolveFilterAttached()"))
     precondition(floatingOSC.contains("contentFilters = [dissolveBlur]"))
-    precondition(floatingOSC.contains("extendedDynamicRangeHeadroom > 1"))
-    precondition(floatingOSC.contains("drawExtendedDynamicRangeImage"))
-    precondition(floatingOSC.contains("imageRect.fill(using: .sourceAtop)"))
+    let arrow = try String(contentsOfFile: "yina/OSCButton.swift", encoding: .utf8)
+    precondition(arrow.contains("extendedDynamicRangeHeadroom > 1"))
+    precondition(arrow.contains("drawExtendedDynamicRangeImage"))
+    precondition(arrow.contains("imageRect.fill(using: .sourceAtop)"))
 
     let playSlider = try String(contentsOfFile: "yina/PlaySlider.swift", encoding: .utf8)
     precondition(playSlider.contains("OSCExtendedDynamicRange.color(.systemGray, headroom: slider.extendedDynamicRangeHeadroom)"))

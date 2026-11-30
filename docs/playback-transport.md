@@ -2,8 +2,8 @@
 
 PlayerCore reduces transport inputs on the main queue. PlaybackTransport owns the
 media phase, requested and observed pause, temporary scrub holds, seek status,
-and EOF. PlaybackInfo publishes the result for the OSC, Now Playing, Sleep
-Preventer, and PiP. The transport keeps loading until libmpv has loaded metadata
+and EOF. PlayerCore publishes the result to PlaybackInfo and the player's
+observable PlaybackControls. The transport keeps loading until libmpv has loaded metadata
 and the video output has usable geometry, or the file has no selected video.
 
 App transport requests share one reply-driven lane. A manual open or playlist
@@ -21,6 +21,24 @@ cannot settle a replacement. A scrub hold can be released without overriding an
 explicit pause. The remote-recovery hook restores file-local start and track
 options before continuing, and a successful reconnect leaves the recovered
 position paused.
+
+## Playback button
+
+The floating, docked and mini-player controls read `PlaybackControls.button`.
+Its action follows the transport's effective pause intent. A pending seek shows
+the activity symbol in the same slot, and pressing the button still calls
+`PlayerCore.togglePause(source: "play-button")`. On restart it shows the action
+for the *current* intent, including a pause or resume requested during the seek.
+The seeking-indicator preference changes presentation immediately. The OSC
+stays visible until the transport finishes seeking with either preference value.
+
+`python3 other/tests/osc-button-color-smoke.py` exercises the SwiftUI action,
+compares rendered glyphs in light and dark at SDR and HDR headroom, and checks
+their location against the button's bounds. Its AppKit bitmap check attaches
+the host to an unshown window so SwiftUI gets the display's backing scale.
+The main window
+owns auto-hide and the center buffering overlay. Run
+`python3 other/tests/buffer-indicator-state-smoke.py` for those transitions.
 
 The standalone transport fixture exercises reordered replies, startup readiness,
 playlist rejection, natural advance, EOF replay, and stale seek cancellation.

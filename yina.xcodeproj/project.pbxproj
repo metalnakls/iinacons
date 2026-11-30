@@ -278,6 +278,9 @@
 		E318D9112FE5E26C0025DBC5 /* SidebarChaptersPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = E318D9102FE5E2670025DBC5 /* SidebarChaptersPane.swift */; };
 		E31E62FB2FD3851A005527B2 /* LayoutValue.swift in Sources */ = {isa = PBXBuildFile; fileRef = E31E62FA2FD38516005527B2 /* LayoutValue.swift */; };
 		E31E62FD2FD8F4C9005527B2 /* OSCBottomView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E31E62FC2FD8F4C5005527B2 /* OSCBottomView.swift */; };
+		5CFBBEC12026113000000001 /* PlaybackButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CFBBEC12026113000000002 /* PlaybackButton.swift */; };
+		5CFBBEC12026113000000003 /* PlaybackControlStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CFBBEC12026113000000004 /* PlaybackControlStyle.swift */; };
+		5CFBBEC12026113000000005 /* OSCButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CFBBEC12026113000000006 /* OSCButton.swift */; };
 		E31E62FF2FD90288005527B2 /* OSCFloatingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E31E62FE2FD90284005527B2 /* OSCFloatingView.swift */; };
 		E31E63012FDB96F0005527B2 /* FadeableViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E31E63002FDB96E9005527B2 /* FadeableViewController.swift */; };
 		E32693F924BA138000BF7ADC /* JavascriptPluginSubtitleItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = E32693F824BA138000BF7ADC /* JavascriptPluginSubtitleItem.swift */; };
@@ -824,6 +827,9 @@
 		E318D9102FE5E2670025DBC5 /* SidebarChaptersPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarChaptersPane.swift; sourceTree = "<group>"; };
 		E31E62FA2FD38516005527B2 /* LayoutValue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayoutValue.swift; sourceTree = "<group>"; };
 		E31E62FC2FD8F4C5005527B2 /* OSCBottomView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSCBottomView.swift; sourceTree = "<group>"; };
+		5CFBBEC12026113000000002 /* PlaybackButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackButton.swift; sourceTree = "<group>"; };
+		5CFBBEC12026113000000004 /* PlaybackControlStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackControlStyle.swift; sourceTree = "<group>"; };
+		5CFBBEC12026113000000006 /* OSCButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSCButton.swift; sourceTree = "<group>"; };
 		E31E62FE2FD90284005527B2 /* OSCFloatingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSCFloatingView.swift; sourceTree = "<group>"; };
 		FBCBA4112026091200000002 /* OSCExtendedDynamicRange.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSCExtendedDynamicRange.swift; sourceTree = "<group>"; };
 		E31E63002FDB96E9005527B2 /* FadeableViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FadeableViewController.swift; sourceTree = "<group>"; };
@@ -1638,6 +1644,9 @@
 			children = (
 				84A0BA9C1D2FAD4000BC8DA1 /* MainWindowController.swift */,
 				E31E63002FDB96E9005527B2 /* FadeableViewController.swift */,
+				5CFBBEC12026113000000002 /* PlaybackButton.swift */,
+				5CFBBEC12026113000000004 /* PlaybackControlStyle.swift */,
+				5CFBBEC12026113000000006 /* OSCButton.swift */,
 				E31E62FE2FD90284005527B2 /* OSCFloatingView.swift */,
 				E31E62FC2FD8F4C5005527B2 /* OSCBottomView.swift */,
 				E3D94E7D2FCDE42C00B08618 /* Titlebar.swift */,
@@ -2074,6 +2083,9 @@
 				E38099C62FC05B2E00D3333E /* SettingsPageKeyBindings.swift in Sources */,
 				E38099C72FC05B2E00D3333E /* SettingsPageNetwork.swift in Sources */,
 				E38099C82FC05B2E00D3333E /* SettingsPagePlugin.swift in Sources */,
+				5CFBBEC12026113000000001 /* PlaybackButton.swift in Sources */,
+				5CFBBEC12026113000000003 /* PlaybackControlStyle.swift in Sources */,
+				5CFBBEC12026113000000005 /* OSCButton.swift in Sources */,
 				E31E62FF2FD90288005527B2 /* OSCFloatingView.swift in Sources */,
 				E3C228092FDF5EFF009A1A89 /* SidebarTrackSelector.swift in Sources */,
 				E38099C92FC05B2E00D3333E /* SettingsPageSubtitles.swift in Sources */,

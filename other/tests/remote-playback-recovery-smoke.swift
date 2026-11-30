@@ -78,7 +78,7 @@ final class PlayerCore {
   var cachedRemaining: Double?, cachedScaledRemaining: Double?
   var pendingUrl: URL?, pendingKnownRemoteFile: Bool?, pendingAutoLoad = false
   var retired = false, completedCheckpoints = 0, savedPosition: Double?
-  enum Sync { case time, playButton }
+  enum Sync { case time, playbackState }
   func syncUI(_ s: Sync) {}; func syncUI(_ s: [Sync]) {}
   func syncPosition() { if transport.eof { info.videoPosition = info.videoDuration } }
   func finishSubtitleDissolve() {}; func refreshSyncUITimer() {}; func refreshEdrMode() {}

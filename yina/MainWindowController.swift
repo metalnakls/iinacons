@@ -337,7 +337,6 @@ class MainWindowController: PlayerWindowController {
   private let localObservedPrefKeys: [Preference.Key] = [
     .oscPosition,
     .showChapterPos,
-    .showSeekingThrobber,
     .arrowButtonAction,
     .pinchAction,
     .blackOutMonitor,
@@ -365,8 +364,6 @@ class MainWindowController: PlayerWindowController {
         setupOnScreenController(withPosition: Preference.OSCPosition(rawValue: newValue) ?? .floating)
         liveText.updateOverlayInsets()
       }
-    case PK.showSeekingThrobber.rawValue:
-      updateSeekSpinner()
     case PK.showChapterPos.rawValue:
       if let newValue = change[.newKey] as? Bool {
         playSlider.drawChapters = newValue
@@ -674,11 +671,11 @@ class MainWindowController: PlayerWindowController {
     self.rightArrowButton = OSCButton(image: .speed, target: self, action: #selector(rightButtonAction))
     rightArrowButton.maxAcceleratorLevel = 5
 
-    [playButton, leftArrowButton, rightArrowButton].forEach { button in
+    [leftArrowButton, rightArrowButton].forEach { button in
       button!.translatesAutoresizingMaskIntoConstraints = false
       button!.bezelStyle = .smallSquare
       button!.isBordered = false
-      button!.size(width: 24, height: 24)
+      button!.size(width: PlaybackControlStyle.dockedButtonSide, height: PlaybackControlStyle.dockedButtonSide)
     }
 
     self.oscSpeedLabelLeftContainer = NSView()
@@ -1129,15 +1126,16 @@ class MainWindowController: PlayerWindowController {
     sidebars.sideBars.forEach {
       $0.view.setContentExtendedDynamicRange(enabled, headroom: headroom)
     }
-    let primaryColor = OSCExtendedDynamicRange.color(.white, headroom: headroom)
+    playButton.rootView.headroom = headroom
+    let primaryColor = PlaybackControlStyle.foreground(headroom: headroom)
     let secondaryColor = OSCExtendedDynamicRange.color(.secondaryLabelColor, headroom: headroom)
-    [playButton, leftArrowButton, rightArrowButton].forEach {
+    [leftArrowButton, rightArrowButton].forEach {
       $0?.contentTintColor = primaryColor
     }
     oscToolbarView.arrangedSubviews.compactMap { $0 as? NSButton }.forEach {
       $0.contentTintColor = primaryColor
     }
-    ([playButton, leftArrowButton, rightArrowButton] +
+    ([leftArrowButton, rightArrowButton] +
       oscToolbarView.arrangedSubviews.compactMap { $0 as? NSButton }).forEach {
       ($0 as? OSCButton)?.extendedDynamicRangeHeadroom = enabled ? headroom : 1
     }
@@ -1300,7 +1298,6 @@ class MainWindowController: PlayerWindowController {
       oscBottomMainView.setVisibilityPriority(.detachEarlier, for: oscToolbarView)
     }
 
-    updateSeekSpinner()
     configureQuickTimeOSC(isFloating)
     if let quickSettingsHost { setQuickSettingsHost(quickSettingsHost) }
 
@@ -1354,8 +1351,8 @@ class MainWindowController: PlayerWindowController {
   }
 
   private func configureQuickTimeOSC(_ enabled: Bool) {
-    (leftArrowButton as? OSCButton)?.setQuickTimeStyle(enabled, role: .transport)
-    (rightArrowButton as? OSCButton)?.setQuickTimeStyle(enabled, role: .transport)
+    (leftArrowButton as? OSCButton)?.setQuickTimeStyle(enabled)
+    (rightArrowButton as? OSCButton)?.setQuickTimeStyle(enabled)
     playSlider.setQuickTimeStyle(enabled)
     NSLayoutConstraint.deactivate(enabled ? oscSliderLabelConstraints : floatingTimelineConstraints)
     NSLayoutConstraint.deactivate(dockedTimeWidths)
@@ -1376,19 +1373,9 @@ class MainWindowController: PlayerWindowController {
     leftLabel.textColor = labelColor
     rightLabel.textColor = labelColor
 
-    if enabled {
-      playButton.image = quickTimePlayButtonImage(paused: player.info.state != .playing)
-    } else {
-      playButton.image = NSImage(named: player.info.state == .playing ? "pause" : "play")
-    }
-    (playButton as? OSCButton)?.setQuickTimeStyle(enabled, role: enabled ? .standard : .primary)
+    playButton.rootView.placement = enabled ? .floating : .docked
     updateArrowButtons()
     updateOSCExtendedDynamicRange(force: true)
-  }
-
-  private func quickTimePlayButtonImage(paused: Bool) -> NSImage? {
-    .sf(paused ? "play.fill" : "pause.fill",
-        withConfiguration: .init(scale: .large))
   }
 
   // MARK: - Mouse / Trackpad events
@@ -2288,7 +2275,6 @@ class MainWindowController: PlayerWindowController {
   // MARK: - UI: Show / Hide
 
   func seekStateDidChange() {
-    updateSeekSpinner()
     bufferIndicatorView.updateNetworkState()
     if player.info.isSeeking {
       destroyTimer()
@@ -2296,10 +2282,6 @@ class MainWindowController: PlayerWindowController {
     } else {
       updateTimer()
     }
-  }
-
-  private func updateSeekSpinner() {
-    (playButton as? PlaybackButton)?.setSeeking(player.info.isSeeking && Preference.bool(for: .showSeekingThrobber))
   }
 
   @objc func hideUIAndCursor() {
@@ -2328,13 +2310,11 @@ class MainWindowController: PlayerWindowController {
     fadeableViews.forEach { (v) in
       v.isHidden = false
     }
-    let configuredDuration = TimeInterval(min(max(Preference.float(for: .oscDissolveDisappearDuration), 0.05), 1.0))
-    let animationDuration = AccessibilityPreferences.adjustedDuration(configuredDuration)
+    let animationDuration = PlaybackControlStyle.Visibility.disappearing.duration
     let blurFloatingOSC = oscPosition == .floating &&
-      !AccessibilityPreferences.motionReductionEnabled &&
-      !Preference.bool(for: .disableAnimations)
+      PlaybackControlStyle.Visibility.usesBlur(duration: animationDuration)
     if blurFloatingOSC {
-      oscFloatingView.animateDissolveBlur(to: OSCFloatingView.hiddenBlurRadius,
+      oscFloatingView.animateDissolveBlur(to: PlaybackControlStyle.Visibility.hiddenBlurRadius,
                                          duration: animationDuration)
     } else {
       oscFloatingView.finishDissolveAppearance()
@@ -2378,14 +2358,12 @@ class MainWindowController: PlayerWindowController {
     fadeableViews.forEach { (v) in
       v.isHidden = false
     }
-    let configuredDuration = TimeInterval(min(max(Preference.float(for: .oscDissolveAppearDuration), 0.05), 0.75))
-    let animationDuration = AccessibilityPreferences.adjustedDuration(configuredDuration)
+    let animationDuration = PlaybackControlStyle.Visibility.appearing.duration
     let blurFloatingOSC = isStartingShowTransition && oscPosition == .floating &&
-      !AccessibilityPreferences.motionReductionEnabled &&
-      !Preference.bool(for: .disableAnimations)
+      PlaybackControlStyle.Visibility.usesBlur(duration: animationDuration)
     if blurFloatingOSC {
       if previousAnimationState == .hidden {
-        let blurRadius = OSCFloatingView.hiddenBlurRadius
+        let blurRadius = PlaybackControlStyle.Visibility.hiddenBlurRadius
         oscFloatingView.prepareDissolveBlur(blurRadius)
         oscFloatingView.animateDissolveBlur(to: 0, duration: animationDuration,
                                             startingAt: blurRadius)
@@ -2976,11 +2954,7 @@ class MainWindowController: PlayerWindowController {
     }
   }
 
-  override func updatePlayButtonState(paused: Bool) {
-    super.updatePlayButtonState(paused: paused)
-    if oscPosition == .floating {
-      playButton.image = quickTimePlayButtonImage(paused: paused)
-    }
+  func updatePlaybackAccessories(paused: Bool) {
     if paused {
       speedValueIndex = AppData.availableSpeedValues.count / 2
     }
@@ -3027,8 +3001,8 @@ class MainWindowController: PlayerWindowController {
 
   // MARK: - IBActions
 
-  @IBAction override func playButtonAction(_ sender: NSButton) {
-    super.playButtonAction(sender)
+  override func playButtonAction() {
+    super.playButtonAction()
     if player.info.state == .paused {
       // speed is already reset by playerCore
       speedValueIndex = AppData.availableSpeedValues.count / 2

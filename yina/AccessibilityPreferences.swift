@@ -6,7 +6,7 @@
 //  Copyright © 2021 lhc. All rights reserved.
 //
 
-import Foundation
+import AppKit
 
 struct AccessibilityPreferences {
 

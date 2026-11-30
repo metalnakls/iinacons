@@ -147,7 +147,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
 
   var volumeSlider: NSSlider!
   var muteButton: VolumeButton!
-  var playButton: NSButton!
+  var playButton: PlaybackButtonHost!
   var playSlider: PlaySlider!
   var rightLabel: DurationDisplayTextField!
   var leftLabel: DurationDisplayTextField!
@@ -213,8 +213,15 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
         self.updateTitle()
     }
 
-    self.playButton = PlaybackButton(image: .play, target: self, action: #selector(playButtonAction))
-    playButton.alternateImage = .pause
+    playButton = PlaybackButtonHost(rootView: PlaybackButton(controls: player.playbackControls, placement: .docked) { [weak self] in
+      self?.playButtonAction()
+    })
+    playButton.translatesAutoresizingMaskIntoConstraints = false
+    playButton.sizingOptions = [.intrinsicContentSize]
+    playButton.setContentHuggingPriority(.required, for: .horizontal)
+    playButton.setContentHuggingPriority(.required, for: .vertical)
+    playButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+    playButton.setContentCompressionResistancePriority(.required, for: .vertical)
 
     self.muteButton = VolumeButton(player: player, target: self, action: #selector(muteButtonAction))
     muteButton.size(width: 24, height: 24)
@@ -687,7 +694,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
   // MARK: - UI
 
   func setupUI() {
-    player.syncUI([.time, .playButton, .volume])
+    player.syncUI([.time, .playbackState, .volume])
   }
 
   @objc
@@ -727,11 +734,6 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
     }
   }
   
-  func updatePlayButtonState(paused: Bool) {
-    guard loaded else { return }
-    playButton.image = NSImage(named: paused ? "play" : "pause")
-  }
-
   /** This method will not set `isOntop`! */
   func setWindowFloatingOnTop(_ onTop: Bool, updateOnTopStatus: Bool = true) {
     guard let window else { return }
@@ -774,7 +776,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
     sender.doubleValue = player.info.volume
   }
 
-  @IBAction func playButtonAction(_ sender: NSButton) {
+  func playButtonAction() {
     player.togglePause(source: "play-button")
   }
 

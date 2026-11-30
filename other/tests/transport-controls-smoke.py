@@ -41,6 +41,15 @@ inset_match = re.search(r"static let floatingHorizontalInset: CGFloat = ([0-9.]+
 assert inset_match, "Floating OSC inset constant not found in production source"
 floating_inset = inset_match.group(1)
 swift = r'''import Cocoa
+import SwiftUI
+
+@@HOSTED_CONTENT@@
+
+final class ProbeHost: NSHostingView<EmptyView> {
+  var mouseDownCount = 0
+  override func mouseDown(with event: NSEvent) { mouseDownCount += 1 }
+}
+
 
 final class ProbeButton: NSButton {
   var mouseDownCount = 0
@@ -60,7 +69,7 @@ enum OSCDesignMetrics { static let floatingHorizontalInset: CGFloat = @@FLOATING
 
 final class TransportHarness {
   let leftArrowButton = ProbeButton(frame: .zero)
-  let playButton = ProbeButton(frame: .zero)
+  let playButton = ProbeHost(rootView: EmptyView())
   let rightArrowButton = ProbeButton(frame: .zero)
   let leftLabel = ProbeTimeLabel(frame: .zero)
   let playSlider = ProbeSlider(frame: .zero)
@@ -74,7 +83,6 @@ final class TransportHarness {
 
   init() {
     leftArrowButton.title = ""
-    playButton.title = ""
     rightArrowButton.title = ""
     [leftArrowButton, playButton, rightArrowButton].forEach {
       $0.translatesAutoresizingMaskIntoConstraints = false
@@ -200,7 +208,7 @@ NSLayoutConstraint.activate([
   floating.centerYAnchor.constraint(equalTo: content.centerYAnchor),
 ])
 
-func verifyControlHit(_ control: NSControl, index: Int) {
+func verifyControlHit(_ control: NSView, index: Int) {
   let localPoint = NSPoint(x: control.bounds.midX, y: control.bounds.midY)
   let pointInWindow = control.convert(localPoint, to: nil)
   let event = NSEvent.mouseEvent(with: .leftMouseDown, location: pointInWindow,
@@ -278,6 +286,7 @@ swift = (swift.replace("@@TRANSPORT_METHOD@@", transport_method)
          .replace("@@STACK_CLASS@@", stack_class)
          .replace("@@FLOATING_INSET@@", floating_inset)
          .replace("@@ROUTE_METHOD@@", route_method)
+         .replace("@@HOSTED_CONTENT@@", osc_source[osc_source.index("private protocol HostedOSCContent"):content_start])
          .replace("@@HIT_TEST_METHOD@@", hit_test_method))
 
 with tempfile.TemporaryDirectory(prefix="yina-transport-controls-") as temp_dir:

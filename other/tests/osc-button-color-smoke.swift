@@ -1,45 +1,239 @@
-import Cocoa
-import CoreImage
+import AppKit
+import SwiftUI
 
-enum Preference {
-  enum Key { case disableAnimations }
-  static func bool(for key: Key) -> Bool { true }
+// Isolate preference storage from the user's defaults. The controls and transport are production types.
+enum AppEnvironment {
+  static let domain = "yina-controls-\(UUID())"
+  static let defaults = UserDefaults(suiteName: domain)!
 }
-
-@main struct OSCButtonColorSmoke {
-  static func main() {
-    NSApplication.shared.setActivationPolicy(.prohibited)
-    for appearanceName in [NSAppearance.Name.aqua, .darkAqua] {
-      for headroom: CGFloat in [1, 4] {
-        let native = draw(role: .standard, appearance: appearanceName, headroom: headroom)
-        let transport = draw(role: .transport, appearance: appearanceName, headroom: headroom)
-        print("\(appearanceName.rawValue) headroom=\(headroom): native=\(native) transport=\(transport)")
-        fflush(stdout)
-        precondition(native >= transport * 0.95, "Native play glyph must match transport white")
-      }
-    }
-    print("PASS: native play glyph matches transport white in light/dark and SDR/HDR drawing")
+enum Preference {
+  enum Key: String {
+    case disableAnimations, showSeekingThrobber, oscDissolveAppearDuration, oscDissolveDisappearDuration, oscDissolveBlurRadius
   }
+  static func float(for key: Key) -> Float { AppEnvironment.defaults.float(forKey: key.rawValue) }
+  static func bool(for key: Key) -> Bool { AppEnvironment.defaults.bool(forKey: key.rawValue) }
+}
+typealias PK = Preference.Key
 
-  static func draw(role: OSCButton.Role, appearance: NSAppearance.Name, headroom: CGFloat) -> Float {
-    let button = OSCButton(frame: NSRect(x: 0, y: 0, width: 64, height: 64))
-    button.appearance = NSAppearance(named: appearance)
-    button.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil)
-    button.setQuickTimeStyle(true, role: role)
-    button.extendedDynamicRangeHeadroom = headroom
-    var pixels = [Float](repeating: 0, count: 64 * 64 * 4)
-    pixels.withUnsafeMutableBytes { storage in
-      let cg = CGContext(data: storage.baseAddress, width: 64, height: 64,
-        bitsPerComponent: 32, bytesPerRow: 64 * 16,
-        space: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!,
+private let scale = 4
+private struct Raster {
+  let side: Int
+  let pixels: [Float]
+
+  init(points: CGFloat, draw: (CGContext) -> Void) {
+    side = Int((points * CGFloat(scale)).rounded(.up))
+    let width = side
+    var buffer = [Float](repeating: 0, count: width * width * 4)
+    buffer.withUnsafeMutableBytes { storage in
+      let context = CGContext(data: storage.baseAddress, width: width, height: width,
+        bitsPerComponent: 32, bytesPerRow: width * 16, space: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!,
         bitmapInfo: CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder32Little.rawValue |
           CGImageAlphaInfo.premultipliedLast.rawValue)!
-      NSGraphicsContext.saveGraphicsState()
-      NSGraphicsContext.current = NSGraphicsContext(cgContext: cg, flipped: false)
-      button.effectiveAppearance.performAsCurrentDrawingAppearance { button.draw(button.bounds) }
-      NSGraphicsContext.restoreGraphicsState()
+      context.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+      draw(context)
     }
-    // Ignore alpha; only compare the brightest glyph RGB samples.
-    return stride(from: 0, to: pixels.count, by: 4).map { pixels[$0] }.max()!
+    pixels = buffer
+  }
+
+  @MainActor init(content: some View, points: CGFloat) {
+    let renderer = ImageRenderer(content: content)
+    renderer.colorMode = .extendedLinear
+    renderer.allowedDynamicRange = .high
+    self.init(points: points) { context in
+      renderer.render(rasterizationScale: CGFloat(scale)) { _, draw in draw(context) }
+    }
+  }
+
+  var peak: Float {
+    stride(from: 0, to: pixels.count, by: 4).map { pixels[$0] }.max()!
+  }
+
+  func ink(at white: Float) -> Set<Int> {
+    Set((0..<(side * side)).filter { index in
+      let p = index * 4
+      return (0..<3).allSatisfy { pixels[p + $0] >= white * 0.75 }
+    })
+  }
+
+  func center(of ink: Set<Int>) -> CGPoint {
+    precondition(!ink.isEmpty, "Missing glyph")
+    let xs = ink.map { $0 % side }, ys = ink.map { $0 / side }
+    return CGPoint(x: CGFloat(xs.min()! + xs.max()! + 1) / CGFloat(2 * scale),
+                   y: CGFloat(ys.min()! + ys.max()! + 1) / CGFloat(2 * scale))
+  }
+}
+
+// SwiftUI supplies the real primitive action. The fixture can press it without opening a window.
+@MainActor private final class Press { var perform: (() -> Void)? }
+private struct ActionProbe: PrimitiveButtonStyle {
+  let press: Press
+  func makeBody(configuration: Configuration) -> some View {
+    press.perform = configuration.trigger
+    // Giving the label a frame forces SwiftUI to resolve the primitive style.
+    return configuration.label.frame(width: 48, height: 48)
+  }
+}
+
+@main private struct PlaybackControlTest {
+  static let media = PlaybackTransport.Media(serial: 1, playlistEntry: 1)
+
+  @MainActor static func main() {
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    defer { AppEnvironment.defaults.removePersistentDomain(forName: AppEnvironment.domain) }
+    AppEnvironment.defaults.register(defaults: ["showSeekingThrobber": true, "disableAnimations": true])
+
+    let controls = PlaybackControls()
+    var transport = PlaybackTransport()
+    precondition(controls.button == .ready(.play))
+    precondition(transport.fileStarted(media, pauseWhenOpen: false) && transport.fileLoaded(media) && transport.outputReady())
+    controls.update(from: transport)
+    precondition(controls.button == .ready(.pause))
+
+    for placement in [PlaybackButton.Placement.floating, .docked, .miniPlayer] {
+      let view = PlaybackButton(controls: controls, placement: placement) {
+        transport.setPaused(!transport.effectivePaused)
+        controls.update(from: transport)
+      }
+      let host = PlaybackButtonHost(rootView: view)
+      let before = host.fittingSize
+      let press = Press()
+      let probe = NSHostingView(rootView: view.button.buttonStyle(ActionProbe(press: press)))
+      precondition(probe.fittingSize.width > 0)
+      guard let activate = press.perform else { fatalError("SwiftUI did not expose a Button action") }
+      activate()
+      precondition(controls.button == .ready(.play))
+      precondition(transport.observeSeek(media))
+      controls.update(from: transport)
+      precondition(controls.button == .seeking(.play))
+      activate()
+      precondition(controls.button == .seeking(.pause) && host.fittingSize == before)
+      precondition(!transport.observeRestart(.init(serial: 0, playlistEntry: 0)))
+      controls.update(from: transport)
+      precondition(controls.button == .seeking(.pause))
+      precondition(transport.observeRestart(media))
+      controls.update(from: transport)
+      precondition(controls.button == .ready(.pause) && host.fittingSize == before)
+    }
+
+    for placement in [PlaybackButton.Placement.floating, .docked] {
+      for appearance in [ColorScheme.light, .dark] {
+        for white: CGFloat in [1, 4] {
+          let view = PlaybackButton(controls: controls, placement: placement, headroom: white, togglePlayback: {})
+          let host = PlaybackButtonHost(rootView: view)
+          let size = host.fittingSize
+          let arrow = arrowPeak(appearance: appearance, headroom: white)
+          var marks: [Set<Int>] = []
+          var centers: [CGPoint] = []
+          for state in [PlaybackButtonState.ready(.play), .ready(.pause), .seeking(.pause)] {
+            transport.setPaused(state.action == .play)
+            if state.showsActivity { _ = transport.observeSeek(media) } else { _ = transport.observeRestart(media) }
+            controls.update(from: transport)
+            precondition(controls.button == state && host.fittingSize == size && size.width == size.height)
+            let raster = Raster(content: view.environment(\.colorScheme, appearance), points: size.width)
+            precondition(abs(raster.peak - Float(white)) < 0.04 && abs(raster.peak - arrow) < 0.04,
+                         "Wrong foreground in \(placement), \(appearance), \(state), headroom \(white): \(raster.peak), arrow \(arrow)")
+            let ink = raster.ink(at: Float(white))
+            let center = raster.center(of: ink)
+            precondition(abs(center.x - size.width / 2) <= 1 && abs(center.y - size.height / 2) <= 1,
+                         "Glyph sits off center: \(state), \(center) in \(size)")
+            marks.append(ink)
+            centers.append(center)
+          }
+          precondition(Set(marks).count == 3, "Play, Pause and Seeking must have distinct outlines")
+          for ready in marks.prefix(2) {
+            precondition(marks[2].intersection(ready).count < ready.count / 2,
+                         "The previous glyph is still visible under the spinner")
+          }
+          // A preference change during a seek reveals the current transport action immediately.
+          AppEnvironment.defaults.set(false, forKey: Preference.Key.showSeekingThrobber.rawValue)
+          let hidden = Raster(content: view.environment(\.colorScheme, appearance), points: size.width)
+          precondition(hidden.ink(at: Float(white)) == marks[1] && controls.button == .seeking(.pause))
+          AppEnvironment.defaults.set(true, forKey: Preference.Key.showSeekingThrobber.rawValue)
+          AppEnvironment.defaults.set(false, forKey: Preference.Key.disableAnimations.rawValue)
+          let animated = Raster(content: view.environment(\.colorScheme, appearance), points: size.width)
+          let animatedCenter = animated.center(of: animated.ink(at: Float(white)))
+          precondition(abs(animated.peak - Float(white)) < 0.04 && abs(animatedCenter.y - size.height / 2) <= 1)
+          AppEnvironment.defaults.set(true, forKey: Preference.Key.disableAnimations.rawValue)
+          print("\(placement) \(appearance) headroom \(white): centers \(centers), transport white \(arrow)")
+        }
+      }
+    }
+    checkHostedButtons()
+    AppEnvironment.defaults.set(4, forKey: Preference.Key.oscDissolveAppearDuration.rawValue)
+    AppEnvironment.defaults.set(5, forKey: Preference.Key.oscDissolveDisappearDuration.rawValue)
+    AppEnvironment.defaults.set(80, forKey: Preference.Key.oscDissolveBlurRadius.rawValue)
+    precondition(PlaybackControlStyle.Visibility.appearing.duration == 0)
+    precondition(!PlaybackControlStyle.Visibility.usesBlur(duration: 0))
+    AppEnvironment.defaults.set(false, forKey: Preference.Key.disableAnimations.rawValue)
+    precondition(PlaybackControlStyle.Visibility.appearing.duration == 0.75)
+    precondition(PlaybackControlStyle.Visibility.disappearing.duration == 1)
+    precondition(PlaybackControlStyle.Visibility.hiddenBlurRadius == 48)
+    transport.beginStop()
+    controls.update(from: transport)
+    precondition(controls.button == .ready(.play))
+    print("PASS: transport actions across seeks, stable sizing, rendered glyph position and SDR/HDR foreground")
+  }
+
+  /// Attaching the host supplies the actual display backing scale before AppKit rasterizes it.
+  @MainActor static func checkHostedButtons() {
+    for placement in [PlaybackButton.Placement.floating, .docked] {
+      let states: [PlaybackButtonState] = [.ready(.play), .ready(.pause), .seeking(.pause)]
+      let controls = states.map { state in
+        var transport = PlaybackTransport()
+        _ = transport.fileStarted(media, pauseWhenOpen: state.action == .play)
+        _ = transport.fileLoaded(media)
+        _ = transport.outputReady()
+        if state.showsActivity { _ = transport.observeSeek(media) }
+        let control = PlaybackControls()
+        control.update(from: transport)
+        return control
+      }
+      let samples = HStack(spacing: 0) {
+        ForEach(controls.indices, id: \.self) { index in
+          PlaybackButton(controls: controls[index], placement: placement, togglePlayback: {})
+            .frame(width: 40, height: 40)
+        }
+      }.background(Color(white: 0.28))
+      let host = NSHostingView(rootView: samples)
+      let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize),
+                            styleMask: [.borderless], backing: .buffered, defer: false)
+      window.contentView = host
+      host.layoutSubtreeIfNeeded()
+      let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+      host.cacheDisplay(in: host.bounds, to: bitmap)
+      precondition(!window.isVisible)
+      let side = bitmap.pixelsWide / controls.count
+      var peaks: [Int] = []
+      for index in controls.indices {
+        var peak = 0
+        // The central square excludes the glass rim around the symbol.
+        for y in (side / 3)..<(side * 2 / 3) {
+          for x in (side / 3)..<(side * 2 / 3) {
+            var pixel = [Int](repeating: 0, count: bitmap.samplesPerPixel)
+            bitmap.getPixel(&pixel, atX: side * index + x, y: y)
+            peak = max(peak, min(pixel[0], pixel[1], pixel[2]))
+          }
+        }
+        peaks.append(peak)
+      }
+      print("AppKit \(placement) at \(window.backingScaleFactor)×: \(peaks)")
+      let tolerance = window.backingScaleFactor >= 2 ? 2 : 16 // Thin strokes have partial pixel coverage at 1×.
+      precondition(peaks[0] == 255 && peaks.allSatisfy { 255 - $0 <= tolerance }, "Hosted glyph lost its foreground")
+    }
+  }
+
+  @MainActor static func arrowPeak(appearance: ColorScheme, headroom: CGFloat) -> Float {
+    let frame = NSRect(x: 0, y: 0, width: 32, height: 32)
+    let arrow = OSCButton(frame: frame)
+    arrow.appearance = NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)
+    arrow.image = NSImage(systemSymbolName: "forward.fill", accessibilityDescription: nil)
+    arrow.setQuickTimeStyle(true)
+    arrow.extendedDynamicRangeHeadroom = headroom
+    return Raster(points: frame.width) { context in
+      NSGraphicsContext.saveGraphicsState()
+      NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+      arrow.effectiveAppearance.performAsCurrentDrawingAppearance { arrow.draw(arrow.bounds) }
+      NSGraphicsContext.restoreGraphicsState()
+    }.peak
   }
 }

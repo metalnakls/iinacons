@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise production spinner states using native AppKit labels and progress control."""
+"""Exercise buffering overlays and OSC visibility across seek transitions."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -31,7 +31,6 @@ final class Indicator: NSView {
 @MainActor final class SeekControls {
  let bufferIndicatorView = Indicator()
  var player: Player { bufferIndicatorView.player }
- let playButton: NSButton = PlaybackButton(image: NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil)!, target: nil, action: nil)
  var visible = false, timer = true
  func showUI() { visible = true }
  func destroyTimer() { timer = false }
@@ -40,7 +39,7 @@ final class Indicator: NSView {
 }
 @main struct IndicatorTest {
  @MainActor static func main() {
-  _ = NSApplication.shared
+  NSApplication.shared.setActivationPolicy(.prohibited)
   let view=Indicator()
   view.progressIndicator.style = .spinning
   view.addSubview(view.progressIndicator)
@@ -64,54 +63,21 @@ final class Indicator: NSView {
   view.player.info.isSeeking=false
   view.updateNetworkState(); precondition(view.isHidden)
   let controls = SeekControls()
-  let button = controls.playButton as! PlaybackButton
-  button.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil)
-  button.imagePosition = .imageOnly
-  button.widthAnchor.constraint(equalToConstant: 24).isActive = true
-  button.heightAnchor.constraint(equalToConstant: 24).isActive = true
-  let timeline = NSSlider()
-  let time = NSTextField(labelWithString: "1:52:36")
-  let stack = NSStackView(views: [button, timeline, time])
-  stack.orientation = .horizontal
-  stack.frame = NSRect(x: 0, y: 0, width: 460, height: 44)
-  func frames() -> [NSRect] {
-    stack.layoutSubtreeIfNeeded()
-    return stack.arrangedSubviews.map(\.frame)
-  }
-  for floating in [true, false] {
-    button.setQuickTimeStyle(floating)
-    let before = frames()
-    precondition(before.allSatisfy { $0.width > 0 && $0.height > 0 })
+  for enabled in [true, false] {
+    Preference.enabled = enabled
     controls.player.info.isSeeking = true
     controls.seekStateDidChange()
-    precondition(button.title.isEmpty, "Unexpected title under spinner")
-    precondition(button.imagePosition == .noImage && controls.visible && !controls.timer)
-    let spinner = button.subviews.compactMap { $0 as? NSProgressIndicator }.first!
-    precondition(frames() == before && !spinner.isHidden && spinner.hitTest(.zero) == nil)
-    precondition(abs(spinner.frame.midX - button.bounds.midX) < 1 && abs(spinner.frame.midY - button.bounds.midY) < 1)
-    let pause = NSImage(systemSymbolName: "pause.fill", accessibilityDescription: nil)
-    button.image = pause
-    button.setQuickTimeStyle(floating)
-    precondition(button.imagePosition == .noImage && frames() == before)
+    precondition(controls.visible && !controls.timer && controls.bufferIndicatorView.isHidden)
     controls.player.info.isSeeking = false
     controls.seekStateDidChange()
-    precondition(frames() == before, "Transport shifted after seeking")
-    precondition(!spinner.isDisplayedWhenStopped, "The native indicator must disappear when stopped")
-    precondition(button.imagePosition == .imageOnly && controls.timer, "Glyph or timeout did not return")
-    precondition(button.image?.tiffRepresentation == pause?.tiffRepresentation, "Stale Play glyph replaced Pause")
+    precondition(controls.timer)
   }
-  Preference.enabled = false
-  controls.player.info.isSeeking = true
-  controls.seekStateDidChange()
-  precondition(button.imagePosition == .imageOnly && !controls.timer)
   print("PASS: stalled Play, reconnect, ready, ordinary cache and seek spinner states")
  }
 }
 '''.replace('// METHODS',method('func update() {')+'\n'+method('func updateNetworkState() {'))
-fixture=fixture.replace('// SEEK_METHODS', method('func seekStateDidChange()', controller)+'\n'+method('private func updateSeekSpinner()', controller))
+fixture=fixture.replace('// SEEK_METHODS', method('func seekStateDidChange()', controller))
 with tempfile.TemporaryDirectory(prefix='yina-buffer-state-') as d:
  p=Path(d); (p/'test.swift').write_text(fixture)
- buttons=(repo/'yina/OSCFloatingView.swift').read_text().split('private final class OSCFloatingContentView:')[0]
- (p/'Buttons.swift').write_text('import Cocoa\n'+buttons)
- subprocess.run(['xcrun','swiftc','-parse-as-library','-module-cache-path',str(p/'modules'),str(p/'test.swift'),str(p/'Buttons.swift'),str(repo/'yina/OSCExtendedDynamicRange.swift'),'-o',str(p/'test')],check=True)
+ subprocess.run(['xcrun','swiftc','-parse-as-library','-module-cache-path',str(p/'modules'),str(p/'test.swift'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],check=True,timeout=10)

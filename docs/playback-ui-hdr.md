@@ -1,9 +1,11 @@
 # Playback UI and HDR
 
-The pause/seek OSD, floating and docked controls, time preview, buffering status,
-information overlays and playback sidebars share the current playback window's
-HDR/display headroom. Moving to an SDR display or disabling HDR restores SDR
-colors and layer formats. Standalone Settings and system menus remain native.
+The floating and docked controls, time preview, buffering status, information
+overlays and playback sidebars share the current playback window's HDR headroom.
+The main window resolves the foreground from the display and video layer.
+Moving to an SDR display, disabling HDR or entering Low Power Mode returns the
+OSC to SDR. The HDR video setting lives in the View menu. Standalone Settings
+and system menus follow the system appearance.
 
 Colors retain their semantic hue, alpha and light/dark appearance; HDR exposure
 is applied to those colors rather than substituting different whites for every
@@ -16,6 +18,14 @@ Implementation uses Apple's [NSColor HDR exposure](https://developer.apple.com/d
 and [contentsHeadroom](https://developer.apple.com/documentation/quartzcore/calayer/contentsheadroom).
 Layer HDR tags alone do not brighten an SDR source color. Overlay content is
 above its native glass material to retain its HDR values.
+
+`PlaybackControlStyle.foreground(headroom:)` supplies the SwiftUI play, pause
+and seeking symbols and AppKit transport arrows. The button applies the
+corresponding SwiftUI dynamic range to all three states. Run
+`python3 other/tests/osc-button-color-smoke.py` for the rendered comparison.
+The fixture checks floating and docked glyphs in extended-linear pixels and
+in an AppKit bitmap at the window's backing scale. Live glass over video
+requires the macOS compositor. [Apple’s ImageRenderer documentation](https://developer.apple.com/documentation/swiftui/imagerenderer)
 
 `python3 other/tests/playback-ui-hdr-smoke.py` checks actual AppKit colors in four
 appearances, extended-range values, alpha, SDR restoration, recycled-cell colors,

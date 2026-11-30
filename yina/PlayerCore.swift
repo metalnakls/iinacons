@@ -1297,6 +1297,7 @@ class PlayerCore: NSObject {
   // MARK: - MPV commands
 
   private var transport = PlaybackTransport()
+  let playbackControls = PlaybackControls()
   private var publishedEffectivePause: Bool?
   var isPreparingMedia: Bool { mediaPreparationPending || pendingUrl != nil || transport.isOpening }
   private(set) var subtitleText = ""
@@ -1436,6 +1437,7 @@ class PlayerCore: NSObject {
     if pauseChanged { syncUITime() }
     let seekingChanged = info.isSeeking != transport.isSeeking
     info.updateTransportState(state, seeking: transport.isSeeking)
+    playbackControls.update(from: transport)
     if seekingChanged, mainWindow.loaded { mainWindow.seekStateDidChange() }
     if pauseChanged { handlePlaybackPauseChange(state == .paused) }
   }
@@ -1444,7 +1446,7 @@ class PlayerCore: NSObject {
     publishTransport()
     if mainWindow.loaded, info.state.active, publishedEffectivePause != effectivePaused {
       publishedEffectivePause = effectivePaused
-      syncUI(.playButton)
+      syncUI(.playbackState)
     } else if !info.state.active {
       publishedEffectivePause = nil
     }
@@ -3468,7 +3470,7 @@ class PlayerCore: NSObject {
     if Preference.bool(for: .alwaysFloatOnTop) {
       mainWindow.setWindowFloatingOnTop(!paused)
     }
-    syncUI(.playButton)
+    syncUI(.playbackState)
 
     Task { @MainActor in
       if paused {
@@ -3828,7 +3830,7 @@ class PlayerCore: NSObject {
         mainWindow.showWindow(self)
       }
     }
-    syncUI([.time, .playButton])
+    syncUI([.time, .playbackState])
     log("Remote media unavailable; retaining the paused session")
     return true
   }
@@ -3956,7 +3958,7 @@ class PlayerCore: NSObject {
       self.mainWindow.bufferIndicatorView.updateNetworkState()
       self.refreshEdrMode()
       self.refreshSyncUITimer()
-      self.syncUI([.time, .playButton])
+      self.syncUI([.time, .playbackState])
       self.checkpointPlaybackPosition(force: true)
       self.log("Remote media reconnected; ready to resume at the saved position")
     }
@@ -4175,7 +4177,7 @@ class PlayerCore: NSObject {
   // difficult to use option set
   enum SyncUIOption {
     case time
-    case playButton
+    case playbackState
     case volume
   }
 
@@ -4229,10 +4231,11 @@ class PlayerCore: NSObject {
         }
       }
 
-    case .playButton:
+    case .playbackState:
       DispatchQueue.main.async { [self] in
-        measureResumeStage("playButton") {
-          currentController.updatePlayButtonState(paused: effectivePaused)
+        guard !isInMiniPlayer else { return }
+        measureResumeStage("playbackState") {
+          mainWindow.updatePlaybackAccessories(paused: effectivePaused)
         }
       }
 

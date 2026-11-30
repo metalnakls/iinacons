@@ -11,6 +11,7 @@ enum OSCDesignMetrics {
   static let dockedHorizontalInset = LayoutValue(16, 12)
   /// Existing spacing between floating OSC items; outer padding uses AppKit layout margins.
   static let floatingHorizontalInset: CGFloat = 8
+  static let floatingVerticalInset: CGFloat = 8
 }
 
 fileprivate extension LayoutValue {
