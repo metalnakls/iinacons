@@ -8,6 +8,8 @@ Before changing the app, read the [native UI and system guide](docs/native-ui-gu
 
 For preview windows, match the main app’s window treatment: extend content into a transparent title bar and hide the window title, instead of adding a separate opaque title bar.
 
+Use one shared component for equivalent controls and cards. Changes to their shared layout, effects, and interaction must apply to every instance; do not maintain separate implementations for individual cases.
+
 Start new Apple UI in SwiftUI. Use AppKit for the platform behavior it owns. Resolve colors, typography, spacing, materials, blur and motion through native APIs or the feature’s named styles. Verify the user-visible result before the install build. A transport state change belongs in the existing playback button and its rendered regression.
 
 Keep one feature per commit. Include its implementation, tests and docs together. Review the staged diff before committing. Independent changes to settings, OSC movement, seeking or music-mode removal each belong in their own commit.
