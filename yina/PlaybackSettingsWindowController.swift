@@ -53,8 +53,11 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     model.dismiss = { [weak self] in self?.dismiss() }
     model.subtitleRowMoved = { [weak self] view in self?.positionSubtitle(at: view) }
     model.perform = { [weak self] in self?.perform($0) }
-    preferences.addAll([.subStyle, .subOverrideLevel, .subVisibility]) { [weak self] _ in
-      DispatchQueue.main.async { self?.refresh() }
+    preferences.addAll([.subStyle, .subOverrideLevel, .subVisibility, .subMarginY, .subTextSize, .subPos]) { [weak self] _ in
+      DispatchQueue.main.async {
+        self?.refresh()
+        if let self, self.embeddedHost != nil, let player = self.player { self.beginSubtitlePositioning(for: player) }
+      }
     }
   }
 
@@ -133,6 +136,16 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
       lastSubtitleOffset = nil
       subtitleTargetOffset = nil
     }
+    guard model.snapshot.canMoveNativeSubtitle else {
+      restoreSubtitlePosition()
+      return
+    }
+    if subtitleMotionTimer != nil && subtitleTargetOffset == subtitleOriginalOffset {
+      subtitleMotionGeneration += 1
+      subtitleMotionTimer?.invalidate()
+      subtitleMotionTimer = nil
+      subtitleTargetOffset = nil
+    }
     subtitleOffsetPlayer = player
     subtitleOffsetGeneration += 1
     let generation = subtitleOffsetGeneration
@@ -153,10 +166,10 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
   }
 
   private func positionSubtitle(at row: NSView) {
-    subtitleRowView = row
     guard let player, let host = embeddedHost, row.window != nil,
-          row.isDescendant(of: host), subtitleOriginalOffset != nil,
-          !model.snapshot.imageSubtitles else { return }
+          row.isDescendant(of: host) else { return }
+    subtitleRowView = row
+    guard subtitleOriginalOffset != nil, model.snapshot.canMoveNativeSubtitle else { return }
     let video = player.mainWindow.videoView
     guard video.bounds.height > 0 else { return }
     let rect = row.convert(row.bounds, to: video)
@@ -164,10 +177,11 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     let rowY = max(0, rect.midY) * 720 / video.bounds.height
     let target = (720 - (720 - rowY) / subtitlePositionFraction) / subtitleScale - subtitleBaselineMargin
     let value = Double(target.rounded())
-    guard subtitleTargetOffset != value else { return }
-    animateSubtitleOffset(to: value, player: player, opening: true)
+    if subtitleTargetOffset != value { animateSubtitleOffset(to: value, player: player, opening: true) }
+    guard !model.nativeSubtitlePositioned else { return }
+    let generation = subtitleOffsetGeneration
     DispatchQueue.main.async { [weak self] in
-      guard let self, self.embeddedHost != nil else { return }
+      guard let self, self.embeddedHost != nil, self.subtitleOffsetGeneration == generation else { return }
       self.model.nativeSubtitlePositioned = true
     }
   }
@@ -211,7 +225,6 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
 
   private func restoreSubtitlePosition() {
     subtitleOffsetGeneration += 1
-    subtitleRowView = nil
     model.nativeSubtitlePositioned = false
     guard let original = subtitleOriginalOffset, let player = subtitleOffsetPlayer else {
       subtitleOriginalOffset = nil
@@ -219,7 +232,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
       return
     }
     animateSubtitleOffset(to: original, player: player, opening: false) { [weak self, weak player] in
-      guard let self, self.embeddedHost == nil, self.subtitleOffsetPlayer === player else { return }
+      guard let self, self.subtitleOffsetPlayer === player else { return }
       self.subtitleOriginalOffset = nil
       self.subtitleOffsetPlayer = nil
       self.lastSubtitleOffset = nil
@@ -261,9 +274,10 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
         observations.append(NotificationCenter.default.addObserver(forName: name, object: player, queue: .main) {
           [weak self] _ in
           MainActor.assumeIsolated {
+            self?.refresh()
             if name == .yinaFileLoaded { self?.refreshDevices() }
-            else { self?.refresh() }
-            if name == .yinaSubScaleChanged, let self, self.embeddedHost != nil, let player = self.player {
+            if [.yinaFileLoaded, .yinaTracklistChanged, .yinaSIDChanged, .yinaSubVisibilityChanged,
+                .yinaSubScaleChanged, .yinaPlayerStopped].contains(name), let self, self.embeddedHost != nil, let player = self.player {
               self.beginSubtitlePositioning(for: player)
             }
           }
@@ -302,6 +316,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     snapshot.subtitleDelay = info.subDelay
     snapshot.subtitleVisible = info.isSubVisible
     snapshot.imageSubtitles = info.currentTrack(.sub)?.isImageSub == true
+    snapshot.subtitleCodec = info.currentTrack(.sub)?.codec
     snapshot.hdrEnabled = info.hdrEnabled
     snapshot.hdrAvailable = info.state.loaded && info.sourceIsHDR && info.hdrAvailable && (info.vid ?? 0) > 0
     if info.hdrEnabled && !ProcessInfo.processInfo.isLowPowerModeEnabled {

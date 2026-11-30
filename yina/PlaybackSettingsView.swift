@@ -44,6 +44,11 @@ struct PlaybackSettingsSnapshot: Equatable {
   var subtitleDelay = 0.0
   var subtitleVisible = true
   var imageSubtitles = false
+  var subtitleCodec: String?
+  var canMoveNativeSubtitle: Bool {
+    hasMedia && subtitleVisible && subtitleID > 0 && !imageSubtitles &&
+      ["subrip", "srt", "text", "mov_text"].contains(subtitleCodec ?? "")
+  }
   var hdrEnabled = false
   var hdrAvailable = false
   var hdrHeadroom: CGFloat = 1
@@ -539,7 +544,7 @@ struct PlaybackSettingsCards: View {
       Button { model.cycleSubtitleStyle(-1) } label: { Image(systemName: "chevron.left").frame(width: 24, height: 30).contentShape(Rectangle()) }
         .accessibilityLabel("Previous subtitle style")
       Text(model.subtitlePreviewText)
-        .opacity(model.nativeSubtitlePositioned && model.subtitlePreviewText != "subtitle preview." ? 0 : 1)
+        .opacity(model.nativeSubtitlePositioned && !model.snapshot.subtitleText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.snapshot.canMoveNativeSubtitle ? 0 : 1)
         .font(.custom(style?.fontName ?? "Helvetica", size: 20).weight(style?.bold == true ? .bold : .regular))
         .foregroundStyle(Color(nsColor: style?.color ?? .white))
         .padding(.horizontal, style?.opaqueBackground == true ? 4 : 0)
@@ -550,7 +555,9 @@ struct PlaybackSettingsCards: View {
       Button { model.cycleSubtitleStyle(1) } label: { Image(systemName: "chevron.right").frame(width: 24, height: 30).contentShape(Rectangle()) }
         .accessibilityLabel("Next subtitle style")
     }.buttonStyle(.plain).frame(height: 44).disabled(model.snapshot.imageSubtitles)
-      .background(SubtitleRowGeometry(report: model.subtitleRowMoved))
+      .background(GeometryReader { geometry in
+        SubtitleRowGeometry(frameInWindow: geometry.frame(in: .global), report: model.subtitleRowMoved)
+      })
   }
 
   private var timing: some View {
@@ -640,13 +647,19 @@ struct PlaybackSettingsCards: View {
 
 /// Reports the actual row in the player window as SwiftUI lays it out.
 private struct SubtitleRowGeometry: NSViewRepresentable {
+  let frameInWindow: CGRect
   let report: (NSView) -> Void
   func makeNSView(context: Context) -> RowView {
     let view = RowView()
     view.report = report
     return view
   }
-  func updateNSView(_ view: RowView, context: Context) { view.report = report }
+  func updateNSView(_ view: RowView, context: Context) {
+    view.report = report
+    DispatchQueue.main.async { [weak view] in
+      if let view { view.report(view) }
+    }
+  }
   final class RowView: NSView {
     var report: (NSView) -> Void = { _ in }
     override func layout() {

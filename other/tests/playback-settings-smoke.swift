@@ -28,14 +28,29 @@ struct PlaybackSettingsSmoke {
     state.hasMedia = true
     state.audioGains = [-3, -2, -1, 1, 2, 3, 4, 5, 6, 7]
     state.subtitleID = 1
+    state.subtitleCodec = "subrip"
+    precondition(state.canMoveNativeSubtitle)
+    for codec in ["ass", "ssa", "dvd_subtitle", "hdmv_pgs_subtitle"] {
+      state.subtitleCodec = codec
+      precondition(!state.canMoveNativeSubtitle)
+    }
+    state.subtitleCodec = "subrip"
     state.subtitleText = "  Real subtitle  "
     model.receive(state)
     precondition(model.subtitlePreviewText == "Real subtitle", "Live subtitle did not reach the preview")
+    state.subtitleCodec = "subrip"
+    precondition(state.canMoveNativeSubtitle)
+    for codec in ["ass", "ssa", "dvd_subtitle", "hdmv_pgs_subtitle"] {
+      state.subtitleCodec = codec
+      precondition(!state.canMoveNativeSubtitle)
+    }
+    state.subtitleCodec = "subrip"
     state.subtitleText = "  \n"
     model.receive(state)
     precondition(model.subtitlePreviewText == "subtitle preview.", "A subtitle gap did not use the sample")
     state.subtitleText = "Hidden subtitle"
     state.subtitleVisible = false
+    precondition(!state.canMoveNativeSubtitle)
     model.receive(state)
     precondition(model.subtitlePreviewText == "subtitle preview.", "Hidden subtitle leaked into the preview")
     state.subtitleVisible = true
