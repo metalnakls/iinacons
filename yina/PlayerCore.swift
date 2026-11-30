@@ -1153,6 +1153,7 @@ class PlayerCore: NSObject {
   /// Initiate shutdown and wait for the active file's final checkpoint.
   func shutdown() {
     guard info.state != .shutDown, !shutdownSubmitted else { return }
+    resetAutoGain(restore: false)
     if info.state != .shuttingDown {
       shutdownSavePending = true
       savePlaybackPosition { [weak self] in
@@ -1530,6 +1531,7 @@ class PlayerCore: NSObject {
   ///     and call this method again to continue the process of stopping. It is important to stop the background task as if it is still
   ///     running when the mpv core is shutdown it may call into mpv triggering a crash.
   func stop() {
+    resetAutoGain(restore: true)
     guard Thread.isMainThread else {
       DispatchQueue.main.async { [weak self] in self?.stop() }
       return
@@ -2501,6 +2503,68 @@ class PlayerCore: NSObject {
     }
   }
 
+  private(set) var autoGainState = PlaybackAutoGainState.off {
+    didSet { if oldValue != autoGainState { postNotification(.yinaAutoGainChanged) } }
+  }
+  private var gainScan: BlockOperation?
+  private var gainBeforeAdjustment: Double?
+
+  private func resetAutoGain(restore: Bool) {
+    gainScan?.cancel()
+    gainScan = nil
+    if restore, let original = gainBeforeAdjustment {
+      mpv.performOrdered([.set("file-local-options/volume-gain", .double(original))])
+    }
+    gainBeforeAdjustment = nil
+    autoGainState = .off
+  }
+
+  func toggleAutoGain() {
+    if autoGainState != .off && autoGainState != .unavailable {
+      resetAutoGain(restore: true)
+      return
+    }
+    guard let media = transport.media, info.state.loaded, let track = info.currentTrack(.audio),
+          let url = info.currentURL else { return }
+    let scan = BlockOperation()
+    gainScan = scan
+    autoGainState = .measuring
+    let path = track.externalFilename ?? (url.isFileURL ? url.path : nil)
+    let aid = track.isExternal ? 1 : track.id
+    let gainKey = MPVProperty.currentTracksAudioReplaygainTrackGain
+    let peakKey = MPVProperty.currentTracksAudioReplaygainTrackPeak
+    mpv.getStringsAsync(["volume-gain", "replaygain", gainKey, peakKey]) { [weak self] values in
+      guard let self, self.gainScan === scan, self.transport.media == media else { return }
+      guard let original = values["volume-gain"].flatMap(Double.init) else {
+        self.autoGainState = .unavailable
+        return
+      }
+      let apply: (Double) -> Void = { [weak self, weak scan] measured in
+        guard let self, let scan, self.gainScan === scan, self.transport.media == media, self.info.aid == track.id else { return }
+        guard measured.isFinite else { self.autoGainState = .unavailable; return }
+        let target = max(original, measured)
+        self.gainBeforeAdjustment = original
+        self.mpv.performOrdered([.set("file-local-options/volume-gain", .double(target))]) { [weak self] status in
+          guard let self, self.gainScan === scan else { return }
+          self.gainScan = nil
+          if status < 0 { self.gainBeforeAdjustment = nil }
+          self.autoGainState = status >= 0 ? .applied(target - original) : .unavailable
+        }
+      }
+      if let gain = values[gainKey].flatMap(Double.init), let peak = values[peakKey].flatMap(Double.init),
+         gain.isFinite, peak.isFinite, peak > 0 {
+        apply(values["replaygain"] == "no" ? max(0, min(12, gain, -1 - 20 * log10(peak))) : original)
+        return
+      }
+      guard let path else { self.autoGainState = .unavailable; return }
+      scan.addExecutionBlock { [weak scan] in
+        let gain = YINAMeasureAudioGain(path, Int64(aid)) { scan?.isCancelled != false }
+        DispatchQueue.main.async { apply(gain) }
+      }
+      DispatchQueue.global(qos: .utility).async { scan.start() }
+    }
+  }
+
   func setAudioEq(fromGains gains: [Double]) {
     let freqList = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
     guard gains.count == freqList.count, gains.allSatisfy({ $0.isFinite }) else { return }
@@ -3340,6 +3404,7 @@ class PlayerCore: NSObject {
 
   func aidChanged(_ selectedID: Int) {
     guard info.state.active else { return }
+    if info.aid != selectedID { resetAutoGain(restore: true) }
     info.aid = selectedID
     pairSubtitlesWithAudio()
     guard mainWindow.loaded else { return }

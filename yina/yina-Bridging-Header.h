@@ -18,6 +18,7 @@
 #import "FixedFontManager.h"
 #import "ObjcUtils.h"
 #import "FFmpegController.h"
+#import "AudioGainScan.h"
 
 #import <CommonCrypto/CommonCrypto.h>
 

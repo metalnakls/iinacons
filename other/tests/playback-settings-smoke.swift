@@ -82,6 +82,7 @@ struct PlaybackSettingsSmoke {
     let playerWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 720),
                                 styleMask: [.borderless], backing: .buffered, defer: false)
     let transport = TestTransport()
+    state.audioTracks = [PlaybackSettingsChoice(id: 1, title: "Test surround audio track", locale: "ENG")]
     state.audioID = 1
     model.receive(state)
     let cardHost = NSHostingView(rootView: PlaybackSettingsCards(model: model, isPlaying: { transport.playing }))
@@ -94,6 +95,18 @@ struct PlaybackSettingsSmoke {
       $0.horizontalScrollElasticity == .none && !$0.usesPredominantAxisScrolling
     }
     precondition(trackScrolls.count >= 3, "All three track cards must accept diagonal input")
+    guard let gain = allSubviews(cardHost).compactMap({ $0 as? NSButton }).first(where: {
+      $0.accessibilityIdentifier() == "PlaybackAutoGain"
+    }) else { fatalError("Missing Audio card gain button") }
+    precondition(gain.image != nil && gain.bounds.width > 0 && gain.isEnabled)
+    var requestedGain = false
+    model.perform = { if case .toggleAutoGain = $0 { requestedGain = true } }
+    gain.performClick(nil)
+    precondition(requestedGain, "Audio card did not dispatch Auto Gain")
+    state.autoGain = .applied(5.76)
+    model.receive(state)
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    precondition(gain.title == "+5.8 dB")
     precondition(trackScrolls.allSatisfy { $0.enclosingScrollView == nil }, "The settings grid must not scroll")
     for height in [405.0, 330, 540] {
       cardHost.setFrameSize(NSSize(width: 600, height: height))

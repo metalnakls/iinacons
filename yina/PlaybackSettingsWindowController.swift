@@ -133,7 +133,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
       let names: [Notification.Name] = [
         .yinaTracklistChanged, .yinaVIDChanged, .yinaAIDChanged, .yinaSIDChanged,
         .yinaVideoEqualizerChanged, .yinaAFChanged, .yinaSubVisibilityChanged, .yinaSubDelayChanged,
-        .yinaHDRChanged,
+        .yinaHDRChanged, .yinaAutoGainChanged,
         .yinaFileLoaded, .yinaPlayerStopped, .yinaPlayerShutdown,
       ]
       for name in names {
@@ -169,6 +169,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     snapshot.audioDevice = audioDevice
     snapshot.subtitleTracks = tracks(.sub)
     snapshot.videoID = info.vid ?? 0
+    snapshot.autoGain = player.autoGainState
     snapshot.audioID = info.aid ?? 0
     snapshot.subtitleID = info.sid ?? 0
     snapshot.secondarySubtitleID = info.secondSid ?? 0
@@ -240,6 +241,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
       player.setCrop(fromString: ratio)
     case .audioDevice(let device): refreshDevices(selecting: device)
     case .subtitleDelay(let delay): player.setSubDelay(delay)
+    case .toggleAutoGain: player.toggleAutoGain()
     case .toggleHDR: player.mainWindow.menuActionHandler.menuToggleHDR(.dummy)
     case .onlineSubtitles:
       player.mainWindow.menuActionHandler.menuFindOnlineSub(.dummy)

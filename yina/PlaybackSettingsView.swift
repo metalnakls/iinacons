@@ -52,6 +52,7 @@ struct PlaybackSettingsSnapshot: Equatable {
   var audioDevice = "auto"
   var subtitleTracks: [PlaybackSettingsChoice] = []
   var videoID = 0
+  var autoGain = PlaybackAutoGainState.off
   var audioID = 0
   var subtitleID = 0
   var secondarySubtitleID = 0
@@ -66,13 +67,26 @@ struct PlaybackSettingsSnapshot: Equatable {
   var crop = "None"
 }
 
+enum PlaybackAutoGainState: Equatable {
+  case off, measuring, applied(Double), unavailable
+
+  var label: String {
+    switch self {
+    case .off: return "Auto Gain"
+    case .measuring: return "Measuring loudness…"
+    case .applied(let gain): return String(format: "Auto Gain +%.1f dB", gain)
+    case .unavailable: return "Gain measurement unavailable"
+    }
+  }
+}
+
 enum PlaybackSettingsAction {
   case image(Int, Int), equalizer([Double])
   case track(PlaybackSettingsTrackKind, Int), crop(String)
   case style(Int), subtitleOverride(Int), subtitleVisibility(Bool)
   case externalAudio, externalSubtitles, onlineSubtitles
   case audioDevice(String)
-  case subtitleDelay(Double), toggleHDR
+  case subtitleDelay(Double), toggleHDR, toggleAutoGain
 }
 
 @MainActor
@@ -488,7 +502,12 @@ struct PlaybackSettingsCards: View {
         HStack {
           Text(title)
           Spacer()
-          if kind == .video {
+          if kind == .audio {
+            AutoGainButton(state: model.snapshot.autoGain, enabled: model.snapshot.audioID > 0) {
+              model.perform(.toggleAutoGain)
+            }
+            .fixedSize()
+          } else if kind == .video {
             Button { cropOpen.toggle() } label: { Image(systemName: "crop") }
               .buttonStyle(.plain).accessibilityLabel("Crop")
               .popover(isPresented: $cropOpen, arrowEdge: .bottom) {
@@ -631,6 +650,47 @@ struct PlaybackSettingsCards: View {
         .frame(width: viewport.size.width, height: viewport.size.height, alignment: .bottom)
     }
     .padding(.vertical, 8)
+  }
+}
+
+private struct AutoGainButton: NSViewRepresentable {
+  let state: PlaybackAutoGainState
+  let enabled: Bool
+  let action: () -> Void
+
+  final class Coordinator: NSObject {
+    var action: () -> Void
+    init(_ action: @escaping () -> Void) { self.action = action }
+    @objc func press() { action() }
+  }
+
+  func makeCoordinator() -> Coordinator { Coordinator(action) }
+
+  func makeNSView(context: Context) -> NSButton {
+    let button = NSButton(title: "", target: context.coordinator, action: #selector(Coordinator.press))
+    button.isBordered = false
+    button.controlSize = .small
+    button.contentTintColor = .white
+    button.setAccessibilityIdentifier("PlaybackAutoGain")
+    return button
+  }
+
+  func updateNSView(_ button: NSButton, context: Context) {
+    context.coordinator.action = action
+    let symbol: String?
+    switch state {
+    case .off: symbol = "speaker.wave.3"
+    case .measuring: symbol = "hourglass"
+    case .applied: symbol = nil
+    case .unavailable: symbol = "exclamationmark.circle"
+    }
+    button.image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
+    if case .applied(let gain) = state { button.title = String(format: "+%.1f dB", gain) }
+    else { button.title = "" }
+    button.imagePosition = symbol == nil ? .noImage : .imageOnly
+    button.isEnabled = enabled
+    button.toolTip = state.label
+    button.setAccessibilityLabel(state.label)
   }
 }
 

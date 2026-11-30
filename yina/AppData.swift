@@ -149,6 +149,7 @@ extension Notification.Name {
   static let yinaDeinterlaceChanged = Notification.Name("yinaDeinterlaceChanged")
   static let yinaHwdecChanged = Notification.Name("yinaHwdecChanged")
   static let yinaHDRChanged = Notification.Name("yinaHDRChanged")
+  static let yinaAutoGainChanged = Notification.Name("yinaAutoGainChanged")
   static let yinaAFChanged = Notification.Name("YINAAfChanged")
   static let yinaAudioDelayChanged = Notification.Name("yinaAudioDelayChanged")
   static let yinaSubScaleChanged = Notification.Name("yinaSubScaleChanged")
