@@ -311,11 +311,8 @@ class MainWindowController: PlayerWindowController {
   // Animation state
 
   /// Animation state of he hide/show part
-  enum UIAnimationState {
-    case shown, hidden, willShow, willHide
-  }
-
-  var animationState: UIAnimationState = .shown
+  typealias UIAnimationState = FadeableViewController.Phase
+  var animationState: UIAnimationState { fadeableViews.phase }
   var osdAnimationState: UIAnimationState = .hidden
 
   private var osdLastMessage: OSDMessage? = nil
@@ -420,6 +417,7 @@ class MainWindowController: PlayerWindowController {
       handleVideoSizeChange(keepWindowSize: true)
     case PK.compactUI.rawValue:
       setWindowToolbar()
+      fadeableViews.update()
     case PK.useLiquidGlassOSD.rawValue:
       [timePreviewView, osdView, additionalInfoView, bufferIndicatorView].forEach {
         $0?.setStyle(Preference.liquidGlass(.osd) ? .liquidGlass : .visualEffect)
@@ -448,13 +446,6 @@ class MainWindowController: PlayerWindowController {
       return ([.closeButton, .miniaturizeButton, .zoomButton, .documentIconButton] as [NSWindow.ButtonType]).compactMap {
         window?.standardWindowButton($0)
       }
-    }
-  }
-
-  /** Get the `NSTextField` of widow's title. */
-  var titleTextField: NSTextField? {
-    get {
-      return window?.standardWindowButton(.closeButton)?.superview?.subviews.compactMap({ $0 as? NSTextField }).first
     }
   }
 
@@ -814,14 +805,10 @@ class MainWindowController: PlayerWindowController {
 
     // fade-able views
 
-    standardWindowButtons.forEach {
-      fadeableViews.add($0) { [weak self] () -> FadeableViewController.State in
-        guard let self else { return .alwaysHidden }
-        if sidebars.leadingSidebar.status != .hidden {
-          return .alwaysShown
-        }
-        return fsState == .windowed && !Preference.isDocked ? .auto : .alwaysShown
-      }
+    fadeableViews.add(resolving: { [weak self] in self?.window?.playbackTitlebarContainer }) { [weak self] in
+      guard let self else { return .alwaysHidden }
+      return fsState == .windowed && !Preference.isDocked && sidebars.leadingSidebar.status == .hidden
+        ? .auto : .alwaysShown
     }
 
     fadeableViews.add(titleBarView) { [weak self] () -> FadeableViewController.State in
@@ -1738,12 +1725,7 @@ class MainWindowController: PlayerWindowController {
 
     // update timer
     updateTimer()
-    // truncate middle for title
-    if let attrTitle = titleTextField?.attributedStringValue.mutableCopy() as? NSMutableAttributedString, attrTitle.length > 0 {
-      let p = attrTitle.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as! NSMutableParagraphStyle
-      p.lineBreakMode = .byTruncatingMiddle
-      attrTitle.addAttribute(.paragraphStyle, value: p, range: NSRange(location: 0, length: attrTitle.length))
-    }
+
   }
 
   override func retireWindow() {
@@ -1848,8 +1830,6 @@ class MainWindowController: PlayerWindowController {
 
     // show titlebar
     titleBarView.update(hasOSC: oscPosition == .top, inFullScreen: true)
-    standardWindowButtons.forEach { $0.alphaValue = 0 }
-    titleTextField?.alphaValue = 0
 
     setWindowFloatingOnTop(false, updateOnTopStatus: false)
 
@@ -1874,11 +1854,6 @@ class MainWindowController: PlayerWindowController {
     fsState.finishAnimating()
     wasFullscreenOnActiveSpace = window?.isOnActiveSpace == true
 
-    titleTextField?.alphaValue = 1
-    for view in standardWindowButtons {
-      view.alphaValue = 1
-      view.isHidden = false
-    }
     window?.titlebarAppearsTransparent = true
 
     liveText.requestAnalysis()
@@ -1938,7 +1913,6 @@ class MainWindowController: PlayerWindowController {
     // will correctly set the state to windowed.
     fsState = .animating(toFullscreen: false, priorWindowedFrame: priorWindowedFrame)
     fsState.finishAnimating()
-    titleTextField?.alphaValue = 1
 
     titleBarView.update(hasOSC: oscPosition == .top, inFullScreen: false)
     setWindowToolbar()
@@ -2034,7 +2008,6 @@ class MainWindowController: PlayerWindowController {
     window?.titlebarAppearsTransparent = true
 
     fsState.finishAnimating()
-    titleTextField?.alphaValue = 1
     setWindowToolbar()
     fadeableViews.update()
 
@@ -2098,7 +2071,6 @@ class MainWindowController: PlayerWindowController {
     // will correctly set the state to  full screen mode.
     fsState = .animating(toFullscreen: true, priorWindowedFrame: priorWindowedFrame)
     fsState.finishAnimating()
-    titleTextField?.alphaValue = 1
 
     titleBarView.update(hasOSC: oscPosition == .top, inFullScreen: true)
     setWindowToolbar()
@@ -2300,40 +2272,13 @@ class MainWindowController: PlayerWindowController {
     guard force || Preference.bool(for: .enableControlBarAutoHide) else { return }
     guard animationState != .hidden, animationState != .willHide else { return }
 
-    animationState = .willHide
-    player.refreshSyncUITimer()
-    fadeableViews.forEach { (v) in
-      v.isHidden = false
-    }
-    let animationDuration = PlaybackControlStyle.Visibility.disappearing.duration
-    let blurFloatingOSC = oscPosition == .floating &&
-      PlaybackControlStyle.Visibility.usesBlur(duration: animationDuration)
-    if blurFloatingOSC {
-      oscFloatingView.animateDissolveBlur(to: PlaybackControlStyle.Visibility.hiddenBlurRadius,
-                                         duration: animationDuration)
-    } else {
-      oscFloatingView.finishDissolveAppearance()
-    }
-    NSAnimationContext.runAnimationGroup({ (context) in
-      context.duration = animationDuration
-      fadeableViews.forEach { (v) in
-        v.animator().alphaValue = 0
-      }
-      if !self.fsState.isFullscreen {
-        titleTextField?.animator().alphaValue = 0
-      }
-    }) {
-      // if no interrupt then hide animation
-      if self.animationState == .willHide {
-        self.fadeableViews.forEach { (v) in
-          if let btn = v as? NSButton, self.standardWindowButtons.contains(btn) {
-            v.alphaValue = 1e-100
-          } else {
-            v.isHidden = true
-          }
-        }
-        self.animationState = .hidden
-        self.window?.titleVisibility = .hidden
+    let duration = PlaybackControlStyle.Visibility.disappearing.duration
+    fadeableViews.setVisible(false, duration: duration) {
+      player.refreshSyncUITimer()
+      if oscPosition == .floating, PlaybackControlStyle.Visibility.usesBlur(duration: duration) {
+        oscFloatingView.animateDissolveBlur(to: PlaybackControlStyle.Visibility.hiddenBlurRadius, duration: duration)
+      } else {
+        oscFloatingView.finishDissolveAppearance()
       }
     }
   }
@@ -2343,50 +2288,19 @@ class MainWindowController: PlayerWindowController {
     if player.disableUI { return }
     guard !liveText.isActive, !interactiveMode.isActive else { return }
     updateOSCExtendedDynamicRange()
-    // Mouse movement repeatedly asks to show the UI. Do not let a redundant request create a
-    // no-op alpha animation whose completion removes the dissolve blur already in progress.
-    guard animationState != .willShow else { return }
-    let previousAnimationState = animationState
-    let isStartingShowTransition = previousAnimationState == .hidden || previousAnimationState == .willHide
-    animationState = .willShow
-    window?.titleVisibility = .visible
-    fadeableViews.forEach { (v) in
-      v.isHidden = false
-    }
-    let animationDuration = PlaybackControlStyle.Visibility.appearing.duration
-    let blurFloatingOSC = isStartingShowTransition && oscPosition == .floating &&
-      PlaybackControlStyle.Visibility.usesBlur(duration: animationDuration)
-    if blurFloatingOSC {
-      if previousAnimationState == .hidden {
-        let blurRadius = PlaybackControlStyle.Visibility.hiddenBlurRadius
-        oscFloatingView.prepareDissolveBlur(blurRadius)
-        oscFloatingView.animateDissolveBlur(to: 0, duration: animationDuration,
-                                            startingAt: blurRadius)
+    let previous = animationState
+    let duration = PlaybackControlStyle.Visibility.appearing.duration
+    fadeableViews.setVisible(true, duration: duration) {
+      standardWindowButtons.forEach { $0.isEnabled = true }
+      if oscPosition == .floating, PlaybackControlStyle.Visibility.usesBlur(duration: duration) {
+        let start = previous == .hidden ? PlaybackControlStyle.Visibility.hiddenBlurRadius : nil
+        if let start { oscFloatingView.prepareDissolveBlur(start) }
+        oscFloatingView.animateDissolveBlur(to: 0, duration: duration, startingAt: start)
       } else {
-        oscFloatingView.animateDissolveBlur(to: 0, duration: animationDuration)
+        oscFloatingView.finishDissolveAppearance()
       }
-    } else if isStartingShowTransition {
-      oscFloatingView.finishDissolveAppearance()
-    }
-    // The OSC may not have been updated while it was hidden to avoid wasting energy. Make sure it
-    // is up to date.
-    player.refreshSyncUITimer()
-    standardWindowButtons.forEach { $0.isEnabled = true }
-    NSAnimationContext.runAnimationGroup({ (context) in
-      context.duration = animationDuration
-      fadeableViews.forEach { (v) in
-        v.animator().alphaValue = 1
-      }
-      if !fsState.isFullscreen {
-        titleTextField?.animator().alphaValue = 1
-      }
-    }) {
-      // if no interrupt then hide animation
-      if self.animationState == .willShow {
-        self.oscFloatingView.finishDissolveAppearance()
-        self.animationState = .shown
-      }
-    }
+      player.refreshSyncUITimer()
+    } completion: { [weak self] in self?.oscFloatingView.finishDissolveAppearance() }
   }
 
   // MARK: - UI: Show / Hide Timer
@@ -2433,14 +2347,7 @@ class MainWindowController: PlayerWindowController {
         window?.setTitleWithRepresentedFilename("")
       }
     }
-    // Sometimes the doc icon may not be available, eg. when opened an online video.
-    // We should try to add it every time when window title changed.
-    if let docIcon = window?.standardWindowButton(.documentIconButton) {
-      fadeableViews.add(docIcon) { [weak self] () -> FadeableViewController.State in
-        guard let self else { return .alwaysHidden }
-        return fsState == .windowed ? .auto : .alwaysShown
-      }
-    }
+    fadeableViews.update()
   }
 
   // MARK: - UI: OSD
@@ -3291,19 +3198,9 @@ extension MainWindowController: PIPViewControllerDelegate {
   /// free of a stale OSC, especially when it remains in its full screen Space.
   private func hideMainWindowControlsForPiP() {
     destroyTimer()
-    animationState = .hidden
+    fadeableViews.hideImmediately()
     oscFloatingView.finishDissolveAppearance()
     player.refreshSyncUITimer()
-    fadeableViews.forEach { view in
-      view.alphaValue = 0
-      if let button = view as? NSButton, standardWindowButtons.contains(button) {
-        view.alphaValue = 1e-100
-      } else {
-        view.isHidden = true
-      }
-    }
-    if !fsState.isFullscreen { titleTextField?.alphaValue = 0 }
-    window?.titleVisibility = .hidden
   }
 
   private func startPiPSubtitleSession() {

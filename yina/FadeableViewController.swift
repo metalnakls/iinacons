@@ -1,50 +1,111 @@
-//
-//  FadeableViewController.swift
-//  yina
-//
-//  Created by Hechen Li on 2026-06-11.
-//  Copyright © 2026 lhc. All rights reserved.
-//
+import AppKit
 
-class FadeableViewController {
-  enum State {
-    case alwaysShown
-    case alwaysHidden
-    case auto
-  }
-  class Item {
-    let view: NSView
+/// Drives the playback overlays and native window chrome through the same interruptible fade.
+@MainActor final class FadeableViewController {
+  enum State { case alwaysShown, alwaysHidden, auto }
+  enum Phase { case shown, hidden, willShow, willHide }
+
+  private final class Item {
+    let resolve: () -> NSView?
     let criteria: () -> State
-    var state: State = .auto
+    weak var view: NSView?
+    var state: State?
 
-    init(view: NSView, criteria: @escaping () -> State) {
-      self.view = view
+    init(resolve: @escaping () -> NSView?, criteria: @escaping () -> State) {
+      self.resolve = resolve
       self.criteria = criteria
     }
   }
 
   private var items: [Item] = []
+  private var generation = 0
+  private(set) var phase: Phase = .shown
 
   func add(_ view: NSView, criteria: @escaping () -> State) {
-    guard !(items.contains { $0.view == view }) else { return }
-    items.append(Item(view: view, criteria: criteria))
+    add(resolving: { [weak view] in view }, criteria: criteria)
+  }
+
+  func add(resolving view: @escaping () -> NSView?, criteria: @escaping () -> State) {
+    items.append(Item(resolve: view, criteria: criteria))
   }
 
   func update() {
-    items.forEach {
-      $0.state = $0.criteria()
-      switch $0.state {
-      case .alwaysShown:
-        $0.view.isHidden = false
-      case .alwaysHidden:
-        $0.view.isHidden = true
-      case .auto:
-        break
+    for item in items {
+      let view = item.resolve()
+      let state = item.criteria()
+      guard view !== item.view || state != item.state else { continue }
+      if view !== item.view, let old = item.view { set(old, visible: true) }
+      item.view = view
+      item.state = state
+      guard let view else { continue }
+      switch state {
+      case .alwaysShown: set(view, visible: true)
+      case .alwaysHidden: set(view, visible: false)
+      case .auto: set(view, visible: phase == .shown || phase == .willShow)
       }
     }
   }
 
-  func forEach(_ body: (NSView) -> Void) {
-    items.filter { $0.state == .auto }.forEach { body($0.view) }
+  private var automaticViews: [NSView] {
+    items.compactMap { $0.state == .auto ? $0.view : nil }
+  }
+
+  private func set(_ view: NSView, visible: Bool) {
+    view.layer?.removeAnimation(forKey: "opacity")
+    view.alphaValue = visible ? 1 : 0
+    view.isHidden = !visible
+  }
+
+  func setVisible(_ visible: Bool, duration: TimeInterval, alongside: () -> Void,
+                  completion: @escaping () -> Void = {}) {
+    update()
+    let showing = phase == .shown || phase == .willShow
+    guard visible != showing else { return }
+    generation += 1
+    let transition = generation
+    phase = visible ? .willShow : .willHide
+    let views = automaticViews
+    if visible { views.forEach { $0.isHidden = false } }
+
+    let finish = { @MainActor [weak self] in
+      guard let self, generation == transition else { return }
+      phase = visible ? .shown : .hidden
+      if !visible { automaticViews.forEach { $0.isHidden = true } }
+      completion()
+    }
+    guard duration > 0 else {
+      alongside()
+      views.forEach { $0.alphaValue = visible ? 1 : 0 }
+      finish()
+      return
+    }
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = duration
+      alongside()
+      views.forEach { $0.animator().alphaValue = visible ? 1 : 0 }
+    } completionHandler: { DispatchQueue.main.async { finish() } }
+  }
+
+  func hideImmediately() {
+    generation += 1
+    phase = .hidden
+    update()
+    automaticViews.forEach { set($0, visible: false) }
+  }
+}
+
+extension NSWindow {
+  /// The frame branch containing native chrome (including its glass/shadow), separate from video.
+  /// Resolve it again when AppKit rebuilds the toolbar or moves it for fullscreen.
+  var playbackTitlebarContainer: NSView? {
+    guard let contentView, let button = standardWindowButton(.closeButton),
+          let shared = button.ancestorShared(with: contentView),
+          shared !== contentView else { return nil }
+    var chrome: NSView = button
+    while let parent = chrome.superview {
+      if parent === shared { return chrome }
+      chrome = parent
+    }
+    return nil
   }
 }

@@ -23,13 +23,6 @@ class Titlebar: NSView {
   private let edgeAccessory = NSTitlebarAccessoryViewController()
   private let titlebarAccessory = NSTitlebarAccessoryViewController()
 
-  override var alphaValue: CGFloat {
-    didSet {
-      edgeAccessory.view.alphaValue = alphaValue
-      titlebarAccessory.view.alphaValue = alphaValue
-    }
-  }
-
   override var isHidden: Bool {
     didSet {
       edgeAccessory.isHidden = isHidden
@@ -160,7 +153,6 @@ class Titlebar: NSView {
     } else {
       container.setVisibilityPriority(.notVisible, for: oscContainer)
     }
-    window?.titleVisibility = mainWindow.animationState == .hidden ? .hidden : .visible
     // update vertical constraint
     updateVerticalConstraint(isDisplaying: !inFullScreen || hasOSC)
   }
