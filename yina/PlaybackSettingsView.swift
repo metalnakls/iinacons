@@ -458,7 +458,6 @@ struct PlaybackSettingsView: View {
 
 /// The same card layout is used by every embedded OSC location.
 struct PlaybackSettingsCards: View {
-  static let preferredWidth: CGFloat = 600
   @ObservedObject var model: PlaybackSettingsModel
   @State private var cropOpen = false
   @State private var equalizerDragStart: [Int: Double] = [:]

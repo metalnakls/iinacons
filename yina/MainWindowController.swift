@@ -1188,10 +1188,7 @@ class MainWindowController: PlayerWindowController {
     let effect: PlaybackControlStyle.Visibility = host == nil ? .disappearing : .appearing
     let duration = animated && !AccessibilityPreferences.motionReductionEnabled ? effect.duration : 0
     settingsExpansion.setHost(host, in: stack, atEnd: oscPosition == .top, viewport: videoViewContainer,
-                              maximumHeight: PlaybackSettingsPanel.minimumContentSize.height, duration: duration) { expanded in
-      oscFloatingView.preferredWidthConstraint.constant = expanded && oscPosition == .floating
-        ? PlaybackSettingsCards.preferredWidth : OSCFloatingView.preferredWidth
-    } layoutOSC: {
+                              maximumHeight: PlaybackSettingsPanel.minimumContentSize.height, duration: duration) { _ in } layoutOSC: {
       window?.contentView?.layoutSubtreeIfNeeded()
       if oscPosition == .floating {
         oscFloatingView.initPosition()
