@@ -30,8 +30,8 @@ requires the macOS compositor. [Apple’s ImageRenderer documentation](https://d
 
 The played track and the drag thumb share `PlaySlider.playedColor`, including
 the existing 45% HDR lift. Ordinary playback draws the track and its chapter
-marks. A press starts the scrub hold. Movement attaches one native clear-glass
-thumb tinted from the track, and release or cancellation removes it. The thumb
+marks. A press starts the scrub hold. Movement fades in the native AppKit slider
+thumb, and release or cancellation fades it out using the OSC visibility timing. The thumb
 passes pointer events to the slider. A–B loop handles keep their own geometry.
 Run `python3 other/tests/timeline-style-smoke.py` to exercise those transitions.
 

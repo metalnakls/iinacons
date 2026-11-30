@@ -1,6 +1,6 @@
 import AppKit
 
-/// AppKit owns tracking, accessibility and knob geometry. PlaySlider presents the glass thumb.
+/// AppKit owns tracking, accessibility and knob geometry. PlaySlider presents the native thumb.
 final class PlaySliderCell: NSSliderCell {
   var compactTrack = false
 
@@ -22,6 +22,10 @@ final class PlaySliderCell: NSSliderCell {
   }
 
   override func drawKnob(_ knobRect: NSRect) {}
+
+  func drawNativeKnob(_ knobRect: NSRect) {
+    super.drawKnob(knobRect)
+  }
 
   override func drawBar(inside rect: NSRect, flipped: Bool) {
     guard compactTrack, let slider = controlView as? PlaySlider else {

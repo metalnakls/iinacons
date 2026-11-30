@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the production timeline cell, glass thumb, loop handles and AppKit tracking."""
+"""Exercise the production timeline cell, native thumb, loop handles and AppKit tracking."""
 import os
 from pathlib import Path
 import subprocess
