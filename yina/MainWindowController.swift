@@ -1296,13 +1296,36 @@ class MainWindowController: PlayerWindowController {
         setPrecision: { DurationDisplayTextField.setDisplayPrecision($0) })
   }
 
+  /// Both transport layouts route their background gestures to the existing settings owner.
+  private func installQuickSettingsGestures(on view: NSView) {
+    let press = NSPressGestureRecognizer(target: self, action: #selector(openQuickSettingsOnPress(_:)))
+    press.minimumPressDuration = 1
+    press.delaysPrimaryMouseButtonEvents = false
+    view.addGestureRecognizer(press)
+    let secondaryClick = NSClickGestureRecognizer(target: self, action: #selector(openQuickSettingsOnSecondaryClick(_:)))
+    secondaryClick.buttonMask = 0x2
+    view.addGestureRecognizer(secondaryClick)
+  }
+
+  @objc private func openQuickSettingsOnPress(_ gesture: NSPressGestureRecognizer) {
+    guard gesture.state == .began else { return }
+    PlaybackSettingsWindowController.shared.show(for: player)
+  }
+
+  @objc private func openQuickSettingsOnSecondaryClick(_ gesture: NSClickGestureRecognizer) {
+    guard gesture.state == .ended else { return }
+    PlaybackSettingsWindowController.shared.show(for: player)
+  }
+
   private func makeFloatingOSCTransport() -> NSHostingView<FloatingOSCTransport> {
-    NSHostingView(rootView: FloatingOSCTransport(playback: playButton.rootView,
-                                                 timeline: oscTimeline, actions: makeOSCTimelineActions()))
+    let host = NSHostingView(rootView: FloatingOSCTransport(playback: playButton.rootView,
+                                                            timeline: oscTimeline, actions: makeOSCTimelineActions()))
+    installQuickSettingsGestures(on: host)
+    return host
   }
 
   private func makeDockedOSCTransport() -> NSHostingView<DockedOSCTransport> {
-    NSHostingView(rootView: DockedOSCTransport(
+    let host = NSHostingView(rootView: DockedOSCTransport(
       playback: playButton.rootView, timeline: oscTimeline, timelineActions: makeOSCTimelineActions(),
       state: dockedOSCState, leftPressureButton: leftArrowButton, rightPressureButton: rightArrowButton,
       arrow: { [weak self] in self?.arrowButtonAction(left: $0) },
@@ -1322,6 +1345,8 @@ class MainWindowController: PlayerWindowController {
         self.dockedOSCState.volume = self.volumeSlider.doubleValue
       },
       volumeHover: { [weak self] in self?.dockedVolumeHover($0) }))
+    installQuickSettingsGestures(on: host)
+    return host
   }
 
   private func configureTransportHierarchy(_ isFloating: Bool) {
