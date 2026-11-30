@@ -16,6 +16,26 @@ struct PlaybackSettingsSmoke {
     precondition(!NSScreen.screens.isEmpty,
                  "Run this native panel fixture with WindowServer access; restoration checks require a display")
     NSApp.appearance = NSAppearance(named: darkRender ? .darkAqua : .aqua)
+    for name in ["drop.fill", "chart.xyaxis.line"] {
+      for headroom: CGFloat in [1, 4] {
+        let renderer = ImageRenderer(content: AdjustmentGlyph(symbol: name, headroom: headroom)
+          .font(.system(size: 12)).frame(width: 24, height: 24)
+          .environment(\.colorScheme, darkRender ? .dark : .light))
+        renderer.allowedDynamicRange = .high
+        renderer.colorMode = .extendedLinear
+        var rgba = [Float](repeating: 0, count: 48 * 48 * 4)
+        rgba.withUnsafeMutableBytes { pixels in
+          let context = CGContext(data: pixels.baseAddress, width: 48, height: 48, bitsPerComponent: 32,
+            bytesPerRow: 48 * 16, space: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!,
+            bitmapInfo: CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder32Little.rawValue |
+              CGImageAlphaInfo.premultipliedLast.rawValue)!
+          context.scaleBy(x: 2, y: 2)
+          renderer.render(rasterizationScale: 2) { _, draw in draw(context) }
+        }
+        let peak = stride(from: 0, to: rgba.count, by: 4).map { rgba[$0] }.max()!
+        precondition(abs(peak - Float(headroom)) < 0.05, "Wrong HDR brightness for \(name): \(peak)")
+      }
+    }
     let titles = ["Bitchy", "Classic Yellow", "White on Black", "Netflix", "Beefy", "Embedded"]
     let model = PlaybackSettingsModel(styles: titles.enumerated().map {
       PlaybackSettingsStyle(id: $0.offset, title: $0.element)

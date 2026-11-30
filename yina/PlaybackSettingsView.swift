@@ -475,6 +475,23 @@ struct PlaybackSettingsView: View {
 
 
 /// The same card layout is used by every embedded OSC location.
+struct AdjustmentGlyph: View {
+  let symbol: String
+  let headroom: CGFloat
+
+  var body: some View {
+    Image(systemName: symbol)
+      .symbolRenderingMode(.monochrome)
+      .hidden()
+      .overlay {
+        Color(nsColor: NSColor(red: 1, green: 1, blue: 1, alpha: 1, linearExposure: headroom))
+          .mask { Image(systemName: symbol).symbolRenderingMode(.monochrome) }
+      }
+      .allowedDynamicRange(headroom > 1 ? .high : .standard)
+      .accessibilityHidden(true)
+  }
+}
+
 struct TrackMarquee: View {
   let title: String
   let hovered: Bool
@@ -600,17 +617,18 @@ struct PlaybackSettingsCards: View {
       }
       value.wrappedValue = next
     })
-    return bubble(VStack(alignment: .leading, spacing: 8) {
+    return VStack(alignment: .leading, spacing: 8) {
       HStack { Text(title); Spacer(); Text(String(Int(model.snapshot.videoValues[index]))).monospacedDigit().foregroundStyle(foreground.opacity(0.7)) }
       HStack(spacing: 8) {
-        Image(systemName: symbol).frame(width: 24)
+        AdjustmentGlyph(symbol: symbol, headroom: displayHeadroom()).frame(width: 24)
         Slider(value: snapped, in: -100...100, onEditingChanged: model.setEditing)
           .tint(foreground).controlSize(.small).accessibilityLabel(title)
           .modifier(PlaybackSliderThumb(fraction: (value.wrappedValue + 100) / 200, controlSize: .small, headroom: displayHeadroom()))
           .overlay(Rectangle().fill(foreground.opacity(0.7)).frame(width: 1, height: 9).allowsHitTesting(false))
           .contextMenu { Button("Reset to Default") { model.imageBinding(index).wrappedValue = 0 } }
       }.frame(height: 18)
-    }.padding(12).frame(width: cardWidth, height: 66))
+    }.padding(12).frame(width: cardWidth, height: 66)
+      .background { Color.clear.glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24)) }
   }
 
   private var timing: some View {
