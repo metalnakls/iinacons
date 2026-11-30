@@ -37,7 +37,7 @@ import AppKit
       stack.insertArrangedSubview(clip, at: atEnd ? stack.arrangedSubviews.count : 0)
       clip.addSubview(next)
       next.translatesAutoresizingMaskIntoConstraints = false
-      let height = next.heightAnchor.constraint(equalTo: viewport.heightAnchor, multiplier: 0.5)
+      let height = next.heightAnchor.constraint(equalTo: viewport.heightAnchor, multiplier: 0.75)
       height.priority = .dragThatCannotResizeWindow
       constraints = [height, next.heightAnchor.constraint(lessThanOrEqualToConstant: maximumHeight),
                      clip.widthAnchor.constraint(equalTo: stack.widthAnchor),

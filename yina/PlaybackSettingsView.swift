@@ -453,6 +453,7 @@ struct PlaybackSettingsView: View {
 
 /// The same card layout is used by every embedded OSC location.
 struct PlaybackSettingsCards: View {
+  static let preferredWidth: CGFloat = 600
   @ObservedObject var model: PlaybackSettingsModel
   @State private var cropOpen = false
   @State private var equalizerDragStart: [Int: Double] = [:]
@@ -472,7 +473,7 @@ struct PlaybackSettingsCards: View {
             ForEach(tracks) { track in
               Button { model.perform(.track(kind, track.id)) } label: {
                 HStack(spacing: 8) {
-                  if !track.locale.isEmpty { Text(track.locale).frame(width: 20) }
+                  if !track.locale.isEmpty { Text(track.locale).lineLimit(1).frame(width: 30, alignment: .leading) }
                   Text(track.title).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 8).frame(height: 24)
                     .background(track.id == selected ? Color.white.opacity(0.25) : .clear,

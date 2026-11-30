@@ -22,7 +22,7 @@ import AppKit
     let expansion = OSCSettingsExpansion()
     func set(_ host: NSView?, duration: Double) {
       expansion.setHost(host, in: stack, atEnd: false, viewport: root, maximumHeight: 600, duration: duration) {
-        width.constant = $0 ? 740 : 460
+        width.constant = $0 ? 600 : 460
       } layoutOSC: { root.layoutSubtreeIfNeeded() }
     }
     func settle() {
@@ -31,17 +31,17 @@ import AppKit
     }
     let a = NSView(), b = NSView()
     set(a, duration: 0)
-    precondition(expansion.host === a && a.frame.height == 250 && a.frame.width == 740)
+    precondition(expansion.host === a && a.frame.height == 375 && a.frame.width == 600)
     let resting = row.convert(.zero, to: root).y
     set(nil, duration: 0.14)
     precondition(expansion.host == nil && a.superview != nil, "Closing removed the form before its fade")
     set(b, duration: 0.15)
     settle()
     precondition(expansion.host === b && a.superview == nil && b.superview != nil && stack.arrangedSubviews.count == 2)
-    precondition(row.convert(.zero, to: root).y == resting && row.frame.width == 740)
+    precondition(row.convert(.zero, to: root).y == resting && row.frame.width == 600)
     window.setContentSize(NSSize(width: 800, height: 360))
     root.layoutSubtreeIfNeeded()
-    precondition(b.frame.height == 180)
+    precondition(b.frame.height == 270)
     set(nil, duration: 0.14)
     settle()
     precondition(expansion.host == nil && b.superview == nil && stack.arrangedSubviews == [row])

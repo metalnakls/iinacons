@@ -1189,7 +1189,7 @@ class MainWindowController: PlayerWindowController {
     settingsExpansion.setHost(host, in: stack, atEnd: oscPosition == .top, viewport: videoViewContainer,
                               maximumHeight: PlaybackSettingsPanel.minimumContentSize.height, duration: duration) { expanded in
       oscFloatingView.preferredWidthConstraint.constant = expanded && oscPosition == .floating
-        ? PlaybackSettingsPanel.preferredContentSize.width : OSCFloatingView.preferredWidth
+        ? PlaybackSettingsCards.preferredWidth : OSCFloatingView.preferredWidth
     } layoutOSC: {
       window?.contentView?.layoutSubtreeIfNeeded()
       if oscPosition == .floating {

@@ -2,7 +2,7 @@
 
 During playback, Command-comma, a one-second press on the transport, or a secondary click on it toggles Quick Settings inside the on-screen controls. The floating OSC widens and keeps its playback row beneath the settings. Opening and closing use the OSC’s shared visibility timing. The form stays mounted during the closing fade. Reduce Motion and Disable Animations switch the layout immediately. The top and bottom layouts host the same settings view in their existing stacks. Command-comma, Escape and Command-W dismiss the expanded controls. When the active player cannot host Quick Settings, the controller uses a resizable native panel.
 
-The embedded OSC uses shared SwiftUI glass cards for subtitle, audio and video tracks, timing, crop, HDR, EQ and image adjustments. The subtitle preview shows current text and falls back during gaps; its arrows immediately apply the persisted style. The EQ curve edits three groups of the ten-band equalizer and double-click resets a group. HDR uses the same eligibility and action as the View menu. The fallback panel retains the segmented Picture, Audio and Subtitles form.
+The embedded OSC uses a 600-point preferred width and adapts its settings height to the viewport. Shared track rows keep locale codes on one line. The OSC uses shared SwiftUI glass cards for subtitle, audio and video tracks, timing, crop, HDR, EQ and image adjustments. The subtitle preview shows current text and falls back during gaps; its arrows immediately apply the persisted style. The EQ curve edits three groups of the ten-band equalizer and double-click resets a group. HDR uses the same eligibility and action as the View menu. The fallback panel retains the segmented Picture, Audio and Subtitles form.
 
 ## Owners
 
