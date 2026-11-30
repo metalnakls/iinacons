@@ -2507,6 +2507,7 @@ class PlayerCore: NSObject {
     didSet { if oldValue != autoGainState { postNotification(.yinaAutoGainChanged) } }
   }
   private var gainScan: BlockOperation?
+  private var measuredGains: [Int: Double] = [:]
   private var gainBeforeAdjustment: Double?
 
   private func resetAutoGain(restore: Bool) {
@@ -2528,7 +2529,7 @@ class PlayerCore: NSObject {
           let url = info.currentURL else { return }
     let scan = BlockOperation()
     gainScan = scan
-    autoGainState = .measuring
+    autoGainState = .measuring(0)
     let path = track.externalFilename ?? (url.isFileURL ? url.path : nil)
     let aid = track.isExternal ? 1 : track.id
     let gainKey = MPVProperty.currentTracksAudioReplaygainTrackGain
@@ -2556,10 +2557,20 @@ class PlayerCore: NSObject {
         apply(values["replaygain"] == "no" ? max(0, min(12, gain, -1 - 20 * log10(peak))) : original)
         return
       }
+      if let cached = self.measuredGains[track.id] { apply(cached); return }
       guard let path else { self.autoGainState = .unavailable; return }
-      scan.addExecutionBlock { [weak scan] in
-        let gain = YINAMeasureAudioGain(path, Int64(aid)) { scan?.isCancelled != false }
-        DispatchQueue.main.async { apply(gain) }
+      scan.addExecutionBlock { [weak self, weak scan] in
+        let gain = YINAMeasureAudioGain(path, Int64(aid), { scan?.isCancelled != false }) { percent in
+          DispatchQueue.main.async { [weak self, weak scan] in
+            guard let self, let scan, self.gainScan === scan else { return }
+            self.autoGainState = .measuring(Int(percent))
+          }
+        }
+        DispatchQueue.main.async { [weak self, weak scan] in
+          guard let self, let scan, self.gainScan === scan else { return }
+          if gain.isFinite { self.measuredGains[track.id] = gain }
+          apply(gain)
+        }
       }
       DispatchQueue.global(qos: .utility).async { scan.start() }
     }
@@ -3033,6 +3044,8 @@ class PlayerCore: NSObject {
   ///         the player is no longer active.
   func fileStarted(path: String, identity: PlaybackTransport.Media) -> Bool {
     guard transport.fileStarted(identity, pauseWhenOpen: Preference.bool(for: .pauseWhenOpen)) else { return false }
+    resetAutoGain(restore: false)
+    measuredGains.removeAll()
     publishTransport()
     if mainWindow.loaded { mainWindow.videoView.resetEdrForNewFile() }
     mpv.needRecordSeekTime = false

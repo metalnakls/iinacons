@@ -103,6 +103,10 @@ struct PlaybackSettingsSmoke {
     model.perform = { if case .toggleAutoGain = $0 { requestedGain = true } }
     gain.performClick(nil)
     precondition(requestedGain, "Audio card did not dispatch Auto Gain")
+    state.autoGain = .measuring(42)
+    model.receive(state)
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    precondition(gain.title == "42%")
     state.autoGain = .applied(5.76)
     model.receive(state)
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))

@@ -27,19 +27,21 @@ static void render(const char *file, const char *output, double gain) {
 
 int main(int argc, char **argv) {
   assert(argc == 4);
-  double gain = YINAMeasureAudioGain(argv[1], 1, ^bool{ return false; });
-  double quieter = YINAMeasureAudioGain(argv[1], 2, ^bool{ return false; });
+  __block int percent = -1;
+  double gain = YINAMeasureAudioGain(argv[1], 1, ^bool{ return false; }, ^(int value){ assert(value > percent); percent = value; });
+  assert(percent >= 0);
+  double quieter = YINAMeasureAudioGain(argv[1], 2, ^bool{ return false; }, NULL);
   assert(gain > 5 && gain < 6.5 && quieter == 12);
-  assert(isnan(YINAMeasureAudioGain(argv[1], 1, ^bool{ return true; })));
+  assert(isnan(YINAMeasureAudioGain(argv[1], 1, ^bool{ return true; }, NULL)));
   // A quiet bed with a full-scale transient has no room for a static boost.
   double transient = YINAMeasureAudioGain(
     "av://lavfi:aevalsrc=if(between(t\\,1\\,1.01)\\,0.99\\,0.01)*sin(2*PI*440*t):d=4",
-    1, ^bool{ return false; });
+    1, ^bool{ return false; }, NULL);
   assert(transient == 0);
   render(argv[1], argv[2], 0);
   render(argv[1], argv[3], gain);
-  double before = YINAMeasureAudioGain(argv[2], 1, ^bool{ return false; });
-  double after = YINAMeasureAudioGain(argv[3], 1, ^bool{ return false; });
+  double before = YINAMeasureAudioGain(argv[2], 1, ^bool{ return false; }, NULL);
+  double after = YINAMeasureAudioGain(argv[3], 1, ^bool{ return false; }, NULL);
   assert(fabs(before - gain) < 0.1 && after < 0.1);
   printf("selected track gains %.2f and %.2f dB\n", gain, quieter);
 }

@@ -85,12 +85,12 @@ struct PlaybackSettingsSnapshot: Equatable {
 }
 
 enum PlaybackAutoGainState: Equatable {
-  case off, measuring, applied(Double), unavailable
+  case off, measuring(Int), applied(Double), unavailable
 
   var label: String {
     switch self {
     case .off: return "Auto Gain"
-    case .measuring: return "Measuring loudness…"
+    case .measuring(let percent): return "Measuring loudness: \(percent)%"
     case .applied(let gain): return String(format: "Auto Gain +%.1f dB", gain)
     case .unavailable: return "Gain measurement unavailable"
     }
@@ -698,13 +698,16 @@ private struct AutoGainButton: NSViewRepresentable {
     let symbol: String?
     switch state {
     case .off: symbol = "speaker.wave.3"
-    case .measuring: symbol = "hourglass"
+    case .measuring: symbol = nil
     case .applied: symbol = nil
     case .unavailable: symbol = "exclamationmark.circle"
     }
     button.image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
-    if case .applied(let gain) = state { button.title = String(format: "+%.1f dB", gain) }
-    else { button.title = "" }
+    switch state {
+    case .applied(let gain): button.title = String(format: "+%.1f dB", gain)
+    case .measuring(let percent): button.title = "\(percent)%"
+    default: button.title = ""
+    }
     button.imagePosition = symbol == nil ? .noImage : .imageOnly
     button.contentTintColor = tint
     button.isEnabled = enabled
