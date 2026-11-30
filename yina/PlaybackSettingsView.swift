@@ -628,7 +628,6 @@ struct PlaybackSettingsCards: View {
                             ? Color(nsColor: NSColor(red: 1, green: 1, blue: 1, alpha: 1,
                                                      linearExposure: model.snapshot.hdrHeadroom))
                             : Color.white.opacity(0.3), in: Circle())
-                .overlay(Circle().strokeBorder(.white, lineWidth: 1))
               VStack(alignment: .leading, spacing: 1) { Text("HDR"); Text(!model.snapshot.hdrAvailable ? "Unavailable" : (model.snapshot.hdrEnabled ? "On" : "Off")).foregroundStyle(.white) }
               Spacer(minLength: 0)
             }.padding(12).frame(width: cardWidth, height: 66).contentShape(Rectangle())
