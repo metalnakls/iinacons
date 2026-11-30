@@ -66,21 +66,10 @@ extension NSSlider {
   }
 }
 
-/// The only playback thumb. AppKit sends all input to the underlying NSSlider.
-private final class ScrubbingThumb: NSView {
-  weak var slider: PlaySlider?
-  override var isFlipped: Bool { slider?.isFlipped ?? false }
-  override func hitTest(_ point: NSPoint) -> NSView? { nil }
-  override func draw(_ dirtyRect: NSRect) {
-    guard let slider else { return }
-    slider.sliderCell.drawNativeKnob(slider.sliderCell.knobRect(flipped: slider.isFlipped))
-  }
-}
-
 /// Native seek slider with chapter marks and independent A–B loop handles.
 final class PlaySlider: NSSlider {
   private enum Placement { case floating, docked, miniPlayer }
-  private enum Tracking { case idle, pressed, dragging }
+  private enum Tracking { case idle, pressed }
   private var placement = Placement.miniPlayer
   private var tracking = Tracking.idle
   private weak var scrubbingPlayer: PlayerCore?
@@ -88,7 +77,6 @@ final class PlaySlider: NSSlider {
 
   private var originalTrackFillColor: NSColor?
   private var chapterMarks: SliderChapterMarks!
-  private let scrubbingThumb = ScrubbingThumb()
   var abLoopA: PlaySliderLoopKnob { abLoopAKnob }
   var abLoopB: PlaySliderLoopKnob { abLoopBKnob }
 
@@ -148,24 +136,15 @@ final class PlaySlider: NSSlider {
     // Preserve decoded range, actions and accessibility behavior when installing our track cell.
     replaceCellPreservingConfiguration(with: PlaySliderCell())
     controlSize = .small
-    scrubbingThumb.slider = self
-    scrubbingThumb.frame = bounds
-    scrubbingThumb.autoresizingMask = [.width, .height]
-    scrubbingThumb.wantsLayer = true
-    scrubbingThumb.alphaValue = 0
-    scrubbingThumb.setAccessibilityElement(false)
     abLoopAKnob = PlaySliderLoopKnob(slider: self, toolTip: "A-B loop A")
     abLoopBKnob = PlaySliderLoopKnob(slider: self, toolTip: "A-B loop B")
     chapterMarks = SliderChapterMarks(frame: bounds)
     chapterMarks.slider = self
     chapterMarks.autoresizingMask = [.width, .height]
     addSubview(chapterMarks, positioned: .below, relativeTo: abLoopAKnob)
-    addSubview(scrubbingThumb, positioned: .below, relativeTo: abLoopAKnob)
     updatePalette()
 
     addTarget(self, action: #selector(trackingBegan), for: .trackingBegan)
-    addTarget(self, action: #selector(trackingMoved), for: [.trackingInside, .trackingOutside])
-    addTarget(self, action: #selector(updateThumbGeometry), for: .valueChanged)
     addTarget(self, action: #selector(trackingEnded),
               for: [.trackingEndedInside, .trackingEndedOutside, .trackingCancelled])
   }
@@ -186,15 +165,6 @@ final class PlaySlider: NSSlider {
     let color = playedColor
     trackFillColor = color
     needsDisplay = true
-  }
-
-  override func layout() {
-    super.layout()
-    updateThumbGeometry()
-  }
-
-  @objc private func updateThumbGeometry() {
-    scrubbingThumb.needsDisplay = true
   }
 
   override var needsDisplay: Bool {
@@ -230,29 +200,12 @@ final class PlaySlider: NSSlider {
     player.mainWindow.thumbnailPeekView.isHidden = true
   }
 
-  @objc func trackingMoved() {
-    guard tracking != .idle else { return }
-    guard tracking != .dragging else { updateThumbGeometry(); return }
-    tracking = .dragging
-    updateThumbGeometry()
-    setThumbVisible(true)
-  }
-
   @objc func trackingEnded() {
     guard tracking != .idle else { return }
     tracking = .idle
-    setThumbVisible(false)
     scrubbingPlayer?.setScrubbing(.slider, active: false)
     scrubbingPlayer = nil
     chapterMarks.needsDisplay = true
-  }
-
-  private func setThumbVisible(_ visible: Bool) {
-    let transition: PlaybackControlStyle.Visibility = visible ? .appearing : .disappearing
-    NSAnimationContext.runAnimationGroup { context in
-      context.duration = transition.duration
-      scrubbingThumb.animator().alphaValue = visible ? 1 : 0
-    }
   }
 
   override func viewWillMove(toWindow newWindow: NSWindow?) {

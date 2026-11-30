@@ -10,21 +10,9 @@ final class PlaySliderCell: NSSliderCell {
     return started
   }
 
-  override func continueTracking(last lastPoint: NSPoint, current currentPoint: NSPoint, in controlView: NSView) -> Bool {
-    let ongoing = super.continueTracking(last: lastPoint, current: currentPoint, in: controlView)
-    if ongoing, currentPoint != lastPoint { (controlView as? PlaySlider)?.trackingMoved() }
-    return ongoing
-  }
-
   override func stopTracking(last lastPoint: NSPoint, current stopPoint: NSPoint, in controlView: NSView, mouseIsUp: Bool) {
     super.stopTracking(last: lastPoint, current: stopPoint, in: controlView, mouseIsUp: mouseIsUp)
     (controlView as? PlaySlider)?.trackingEnded()
-  }
-
-  override func drawKnob(_ knobRect: NSRect) {}
-
-  func drawNativeKnob(_ knobRect: NSRect) {
-    super.drawKnob(knobRect)
   }
 
   override func drawBar(inside rect: NSRect, flipped: Bool) {

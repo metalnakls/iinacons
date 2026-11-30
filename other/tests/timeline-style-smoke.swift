@@ -42,7 +42,6 @@ final class PlayerWindowController: NSWindowController { let player = PlayerCore
     window.appearance = NSAppearance(named: .darkAqua)
     slider.minValue = 10
     slider.maxValue = 110
-    func thumb() -> NSView { slider.subviews.first { String(describing: type(of: $0)) == "ScrubbingThumb" }! }
     func snapshot() -> NSBitmapImageRep {
       RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.035))
       slider.layoutSubtreeIfNeeded()
@@ -64,29 +63,19 @@ final class PlayerWindowController: NSWindowController { let player = PlayerCore
         slider.doubleValue = 85
         let late = snapshot()
         let bar = slider.sliderCell.barRect(flipped: slider.isFlipped)
-        precondition(thumb().alphaValue == 0 && !slider.isTrackingPlaybackThumb)
+        precondition(!slider.isTrackingPlaybackThumb)
         precondition(intensity(early, x: bar.midX, y: bar.midY) < intensity(late, x: bar.midX, y: bar.midY),
-                     "Elapsed playback must advance the fill while the thumb is absent")
-        precondition(intensity(late, x: bar.midX, y: bar.minY - 3) == 0, "Idle track drew a thumb or a bezel")
-        // Exercise the same tracking selectors registered for down, move and up/cancel.
-        slider.perform(NSSelectorFromString("trackingBegan"))
-        precondition(thumb().alphaValue == 0 && slider.isTrackingPlaybackThumb, "A simple press exposed the thumb")
-        slider.perform(NSSelectorFromString("trackingMoved"))
-        let thumb = thumb()
-        precondition(thumb.alphaValue == 1 && !(thumb is NSGlassEffectView))
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.12))
-        let dragging = snapshot()
+                     "Elapsed playback must advance the fill")
         let knob = slider.sliderCell.knobRect(flipped: slider.isFlipped)
         let sampleY = knob.midY + knob.height * 0.3
-        precondition(intensity(dragging, x: knob.midX, y: sampleY) > intensity(late, x: knob.midX, y: sampleY),
-                     "Dragging must render the native thumb above the track")
-        precondition(thumb.hitTest(NSPoint(x: thumb.bounds.midX, y: thumb.bounds.midY)) == nil)
-        let initial = slider.sliderCell.knobRect(flipped: slider.isFlipped)
-        slider.doubleValue = 60
-        slider.perform(NSSelectorFromString("updateThumbGeometry"))
-        precondition(slider.sliderCell.knobRect(flipped: slider.isFlipped) != initial)
+        precondition(intensity(late, x: knob.midX, y: sampleY) > 0,
+                     "AppKit must render the thumb while idle")
+        slider.perform(NSSelectorFromString("trackingBegan"))
+        precondition(slider.isTrackingPlaybackThumb)
         slider.perform(NSSelectorFromString("trackingEnded"))
-        precondition(thumb.alphaValue == 0 && !slider.isTrackingPlaybackThumb && controller.player.holds.suffix(2) == [true, false])
+        let after = snapshot()
+        precondition(intensity(after, x: knob.midX, y: sampleY) > 0 && !slider.isTrackingPlaybackThumb && controller.player.holds.suffix(2) == [true, false],
+                     "AppKit must keep the thumb visible after scrubbing")
       }
     }
     final class SeekAction: NSObject {
@@ -101,16 +90,15 @@ final class PlayerWindowController: NSWindowController { let player = PlayerCore
     let end = NSPoint(x: start.x + 20, y: start.y)
     let accepted = cell.startTracking(at: start, in: slider)
     let continued = cell.continueTracking(last: start, current: end, in: slider)
-    precondition(accepted && continued && thumb().alphaValue == 1, "Native cell input did not reveal the thumb")
+    precondition(accepted && continued && slider.isTrackingPlaybackThumb, "Native cell input did not reveal the thumb")
     precondition(slider.sendAction(slider.action, to: slider.target) && receiver.values.last == slider.doubleValue)
     cell.stopTracking(last: start, current: end, in: slider, mouseIsUp: true)
-    precondition(thumb().alphaValue == 0 && !slider.isTrackingPlaybackThumb)
+    precondition(!slider.isTrackingPlaybackThumb)
     // Losing the host during a drag releases the transport hold once.
     slider.perform(NSSelectorFromString("trackingBegan"))
-    slider.perform(NSSelectorFromString("trackingMoved"))
     slider.removeFromSuperview()
-    precondition(thumb().alphaValue == 0 && controller.player.holds.suffix(2) == [true, false])
+    precondition(controller.player.holds.suffix(2) == [true, false])
     precondition(!window.isVisible)
-    print("PASS: idle fill, press/drag/release, native thumb and geometry, both layouts, SDR/HDR, host removal")
+    print("PASS: idle fill, press/drag/release, always-visible native thumb, both layouts, SDR/HDR, host removal")
   }
 }

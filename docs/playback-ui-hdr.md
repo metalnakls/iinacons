@@ -28,12 +28,11 @@ requires the macOS compositor. [Apple’s ImageRenderer documentation](https://d
 
 ## Timeline
 
-The played track and the drag thumb share `PlaySlider.playedColor`, including
-the existing 45% HDR lift. Ordinary playback draws the track and its chapter
-marks. A press starts the scrub hold. Movement fades in the native AppKit slider
-thumb, and release or cancellation fades it out using the OSC visibility timing. The thumb
-passes pointer events to the slider. A–B loop handles keep their own geometry.
-Run `python3 other/tests/timeline-style-smoke.py` to exercise those transitions.
+The played track retains the existing 45% HDR lift. AppKit draws the native
+slider thumb continuously, including while idle and during scrubbing. A press
+starts the scrub hold; release or cancellation ends it. A–B loop handles keep
+their own geometry. Run `python3 other/tests/timeline-style-smoke.py` to check
+the native thumb and tracking transitions.
 
 `python3 other/tests/playback-ui-hdr-smoke.py` checks actual AppKit colors in four
 appearances, extended-range values, alpha, SDR restoration, recycled-cell colors,
