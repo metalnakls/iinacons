@@ -360,6 +360,6 @@ with tempfile.TemporaryDirectory(prefix="yina-transport-controls-") as temp_dir:
     subprocess.run([
         "xcrun", "swiftc", "-parse-as-library",
         "-module-cache-path", str(temp / "module-cache"),
-        str(source_path), "-o", str(binary_path),
+        str(ROOT / "yina/PlaybackSliderThumb.swift"), str(source_path), "-o", str(binary_path),
     ], check=True, cwd=ROOT)
     subprocess.run([str(binary_path)], check=True, cwd=ROOT)

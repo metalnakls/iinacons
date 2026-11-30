@@ -73,6 +73,7 @@ struct OSCTimelineView: View {
         }), in: 0...100, onEditingChanged: actions.editingChanged)
           .controlSize(docked ? .small : .regular)
           .tint(Color(nsColor: PlaybackControlStyle.Timeline.playedColor(base: .white, headroom: timeline.headroom)))
+          .modifier(PlaybackSliderThumb(fraction: timeline.percent / 100, size: timeline.knobSize, headroom: timeline.headroom))
           .accessibilityLabel("Playback position")
           .overlay {
             GeometryReader { track in
@@ -216,6 +217,7 @@ struct DockedOSCTransport: View {
         .accessibilityLabel(state.muted ? "Unmute" : "Mute")
         Slider(value: Binding(get: { state.volume }, set: setVolume), in: state.volumeRange)
           .controlSize(.mini)
+          .modifier(PlaybackSliderThumb(fraction: (state.volume - state.volumeRange.lowerBound) / (state.volumeRange.upperBound - state.volumeRange.lowerBound), controlSize: .mini, headroom: timeline.headroom))
           .frame(width: 70)
           .accessibilityLabel("Volume")
       }

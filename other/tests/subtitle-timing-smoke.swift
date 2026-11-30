@@ -1,4 +1,4 @@
-// xcrun swiftc -parse-as-library yina/PlaybackSettingsView.swift other/tests/subtitle-timing-smoke.swift -o /tmp/yina-subtitle-timing-smoke
+// xcrun swiftc -parse-as-library yina/PlaybackSliderThumb.swift yina/PlaybackSettingsView.swift other/tests/subtitle-timing-smoke.swift -o /tmp/yina-subtitle-timing-smoke
 import SwiftUI
 
 @main struct SubtitleTimingSmoke {

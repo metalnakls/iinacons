@@ -1,4 +1,4 @@
-// xcrun swiftc -parse-as-library yina/PlaybackSettingsView.swift other/tests/playback-settings-smoke.swift -o /tmp/yina-settings-smoke
+// xcrun swiftc -parse-as-library yina/PlaybackSliderThumb.swift yina/PlaybackSettingsView.swift other/tests/playback-settings-smoke.swift -o /tmp/yina-settings-smoke
 import AppKit
 import SwiftUI
 
@@ -85,7 +85,7 @@ struct PlaybackSettingsSmoke {
     state.audioTracks = [PlaybackSettingsChoice(id: 1, title: "Test surround audio track", locale: "ENG")]
     state.audioID = 1
     model.receive(state)
-    let cardHost = NSHostingView(rootView: PlaybackSettingsCards(model: model, isPlaying: { transport.playing }))
+    let cardHost = NSHostingView(rootView: PlaybackSettingsCards(model: model, displayHeadroom: { 4 }, isPlaying: { transport.playing }))
     cardHost.frame = NSRect(x: 150, y: 40, width: 600, height: 540)
     playerWindow.contentView!.addSubview(cardHost)
     cardHost.layoutSubtreeIfNeeded()

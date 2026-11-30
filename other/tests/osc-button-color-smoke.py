@@ -7,7 +7,7 @@ import tempfile
 
 root = Path(__file__).resolve().parents[2]
 sources = ["PlayerState", "PlaybackTransport", "OSCExtendedDynamicRange",
-           "PlaybackControlStyle", "PlaybackButton", "FloatingOSCTransport", "AccessibilityPreferences", "OSCButton"]
+           "PlaybackControlStyle", "PlaybackButton", "PlaybackSliderThumb", "FloatingOSCTransport", "AccessibilityPreferences", "OSCButton"]
 
 with tempfile.TemporaryDirectory(prefix="yina-playback-controls-") as directory:
     scratch = Path(directory)

@@ -14,7 +14,7 @@ The embedded OSC fits the full card grid above the transport at the available he
 The standalone fixture covers section selection, EQ band preservation, panel geometry and appearance. From the checkout, compile and run it in an excluded temporary directory.
 
 ```sh
-xcrun swiftc -parse-as-library yina/PlaybackSettingsView.swift \
+xcrun swiftc -parse-as-library yina/PlaybackSliderThumb.swift yina/PlaybackSettingsView.swift \
   other/tests/playback-settings-smoke.swift -o "$TMPDIR/yina-settings-smoke"
 "$TMPDIR/yina-settings-smoke"
 ```

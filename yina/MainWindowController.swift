@@ -1195,6 +1195,7 @@ class MainWindowController: PlayerWindowController {
         window?.contentView?.layoutSubtreeIfNeeded()
       }
     }
+    host?.view.setExtendedDynamicRange(oscEDREnabled, headroom: oscEDRHeadroom)
     if host != nil { destroyTimer(); showUI() } else { updateTimer() }
   }
 

@@ -189,6 +189,17 @@ private struct ActionProbe: PrimitiveButtonStyle {
       precondition(OSCTimelineGeometry.percent(at: -100, width: width, knobWidth: 16) == 0)
       precondition(OSCTimelineGeometry.percent(at: width + 100, width: width, knobWidth: 16) == 100)
     }
+    for appearance in [ColorScheme.light, .dark] {
+      let size = CGSize(width: 16, height: 16)
+      do {
+        let slider = Slider(value: .constant(0.5))
+          .modifier(PlaybackSliderThumb(fraction: 0.5, size: size, headroom: 4))
+          .frame(width: 100, height: 32).environment(\.colorScheme, appearance)
+        let raster = Raster(content: slider, points: 100)
+        precondition(abs(raster.peak - 4) < 0.04, "Playback thumb must render at display headroom, got \(raster.peak) for \(size)")
+        precondition(abs(raster.center(of: raster.ink(at: 4)).x - 50) < 1)
+      }
+    }
     let state = OSCTimelineState()
     state.percent = 40
     state.elapsed = "1:20"

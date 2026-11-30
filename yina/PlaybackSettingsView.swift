@@ -81,7 +81,6 @@ struct PlaybackSettingsSnapshot: Equatable {
   var imageSubtitles = false
   var hdrEnabled = false
   var hdrAvailable = false
-  var hdrHeadroom: CGFloat = 1
   var crop = "None"
 }
 
@@ -478,6 +477,8 @@ struct PlaybackSettingsView: View {
 /// The same card layout is used by every embedded OSC location.
 struct PlaybackSettingsCards: View {
   @ObservedObject var model: PlaybackSettingsModel
+  var displayHeadroom: () -> CGFloat = { 1 }
+  private var foreground: Color { Color(nsColor: NSColor(red: 1, green: 1, blue: 1, alpha: 1, linearExposure: displayHeadroom())) }
   let isPlaying: () -> Bool
   @State private var cropOpen = false
   @State private var equalizerDragStart: [Int: Double] = [:]
@@ -520,7 +521,7 @@ struct PlaybackSettingsCards: View {
           Text(title)
           Spacer()
           if kind == .audio {
-            AutoGainButton(state: model.snapshot.autoGain, enabled: model.snapshot.audioID > 0) {
+            AutoGainButton(state: model.snapshot.autoGain, enabled: model.snapshot.audioID > 0, tint: NSColor(foreground)) {
               model.perform(.toggleAutoGain)
             }
             .fixedSize()
@@ -555,12 +556,13 @@ struct PlaybackSettingsCards: View {
       value.wrappedValue = next
     })
     return bubble(VStack(alignment: .leading, spacing: 8) {
-      HStack { Text(title); Spacer(); Text(String(Int(model.snapshot.videoValues[index]))).monospacedDigit().foregroundStyle(.secondary) }
+      HStack { Text(title); Spacer(); Text(String(Int(model.snapshot.videoValues[index]))).monospacedDigit().foregroundStyle(foreground.opacity(0.7)) }
       HStack(spacing: 8) {
         Image(systemName: symbol).frame(width: 24)
         Slider(value: snapped, in: -100...100, onEditingChanged: model.setEditing)
-          .tint(.white).controlSize(.small).accessibilityLabel(title)
-          .overlay(Rectangle().fill(.white.opacity(0.7)).frame(width: 1, height: 9).allowsHitTesting(false))
+          .tint(foreground).controlSize(.small).accessibilityLabel(title)
+          .modifier(PlaybackSliderThumb(fraction: (value.wrappedValue + 100) / 200, controlSize: .small, headroom: displayHeadroom()))
+          .overlay(Rectangle().fill(foreground.opacity(0.7)).frame(width: 1, height: 9).allowsHitTesting(false))
           .contextMenu { Button("Reset to Default") { model.imageBinding(index).wrappedValue = 0 } }
       }.frame(height: 18)
     }.padding(12).frame(width: cardWidth, height: 66))
@@ -568,11 +570,12 @@ struct PlaybackSettingsCards: View {
 
   private var timing: some View {
     bubble(VStack(alignment: .leading, spacing: 8) {
-      HStack { Text("Subtitle timing"); Spacer(); Text(model.subtitleTimingDescription).monospacedDigit().foregroundStyle(.secondary) }
+      HStack { Text("Subtitle timing"); Spacer(); Text(model.subtitleTimingDescription).monospacedDigit().foregroundStyle(foreground.opacity(0.7)) }
       HStack(spacing: 8) {
         Button { model.nudgeSubtitleDelay(-0.1) } label: { Image(systemName: "arrow.left") }
         Slider(value: model.subtitleDelayBinding(), in: model.subtitleTimingRange,
-               onEditingChanged: model.setEditing).tint(.white).controlSize(.small)
+               onEditingChanged: model.setEditing).tint(foreground).controlSize(.small)
+          .modifier(PlaybackSliderThumb(fraction: (model.snapshot.subtitleDelay / model.subtitleTimingRange.upperBound + 1) / 2, controlSize: .small, headroom: displayHeadroom()))
           .accessibilityLabel("Subtitle timing").accessibilityValue(model.subtitleTimingDescription)
         Button { model.nudgeSubtitleDelay(0.1) } label: { Image(systemName: "arrow.right") }
       }.buttonStyle(.plain).frame(height: 18)
@@ -626,13 +629,13 @@ struct PlaybackSettingsCards: View {
                 .frame(width: 40, height: 40)
                 .background(model.snapshot.hdrEnabled
                             ? Color(nsColor: NSColor(red: 1, green: 1, blue: 1, alpha: 1,
-                                                     linearExposure: model.snapshot.hdrHeadroom))
+                                                     linearExposure: displayHeadroom()))
                             : Color.white.opacity(0.3), in: Circle())
-              VStack(alignment: .leading, spacing: 1) { Text("HDR"); Text(!model.snapshot.hdrAvailable ? "Unavailable" : (model.snapshot.hdrEnabled ? "On" : "Off")).foregroundStyle(.white) }
+              VStack(alignment: .leading, spacing: 1) { Text("HDR"); Text(!model.snapshot.hdrAvailable ? "Unavailable" : (model.snapshot.hdrEnabled ? "On" : "Off")).foregroundStyle(foreground) }
               Spacer(minLength: 0)
             }.padding(12).frame(width: cardWidth, height: 66).contentShape(Rectangle())
           }.buttonStyle(HDRButtonStyle()).disabled(!model.snapshot.hdrAvailable)
-            .allowedDynamicRange(model.snapshot.hdrHeadroom > 1 ? .high : .standard))
+            .allowedDynamicRange(displayHeadroom() > 1 ? .high : .standard))
         }
         VStack(spacing: 6) {
           trackCard("Audio", kind: .audio, tracks: model.snapshot.audioTracks, selected: model.snapshot.audioID)
@@ -647,7 +650,7 @@ struct PlaybackSettingsCards: View {
           neutralSlider("Gamma", symbol: "chart.xyaxis.line", index: 3)
         }
       }
-    }.font(.system(size: 12)).foregroundStyle(.white).padding(.vertical, 8)
+    }.font(.system(size: 12)).foregroundStyle(foreground).padding(.vertical, 8)
   }
 
   @State private var cardSize: CGSize = .zero
@@ -664,12 +667,14 @@ struct PlaybackSettingsCards: View {
         .frame(width: viewport.size.width, height: viewport.size.height, alignment: .bottom)
     }
     .padding(.vertical, 8)
+    .allowedDynamicRange(displayHeadroom() > 1 ? .high : .standard)
   }
 }
 
 private struct AutoGainButton: NSViewRepresentable {
   let state: PlaybackAutoGainState
   let enabled: Bool
+  let tint: NSColor
   let action: () -> Void
 
   final class Coordinator: NSObject {
@@ -684,7 +689,6 @@ private struct AutoGainButton: NSViewRepresentable {
     let button = NSButton(title: "", target: context.coordinator, action: #selector(Coordinator.press))
     button.isBordered = false
     button.controlSize = .small
-    button.contentTintColor = .white
     button.setAccessibilityIdentifier("PlaybackAutoGain")
     return button
   }
@@ -702,6 +706,7 @@ private struct AutoGainButton: NSViewRepresentable {
     if case .applied(let gain) = state { button.title = String(format: "+%.1f dB", gain) }
     else { button.title = "" }
     button.imagePosition = symbol == nil ? .noImage : .imageOnly
+    button.contentTintColor = tint
     button.isEnabled = enabled
     button.toolTip = state.label
     button.setAccessibilityLabel(state.label)

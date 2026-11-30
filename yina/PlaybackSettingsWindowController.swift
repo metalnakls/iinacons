@@ -77,7 +77,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
        !main.interactiveMode.isActive, !main.liveText.isActive {
       if isWindowLoaded { window?.orderOut(nil) }
       if embeddedHost == nil {
-        let host = main.mountedQuickSettingsHost ?? OSCSettingsHost(PlaybackSettingsCards(model: model) { [controls = player.playbackControls] in
+        let host = main.mountedQuickSettingsHost ?? OSCSettingsHost(PlaybackSettingsCards(model: model, displayHeadroom: { [timeline = main.oscTimeline] in timeline.headroom }) { [controls = player.playbackControls] in
           controls.button == .ready(.pause)
         })
         embeddedHost = host
@@ -180,9 +180,6 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     snapshot.imageSubtitles = info.currentTrack(.sub)?.isImageSub == true
     snapshot.hdrAvailable = player.mainWindow.menuActionHandler?.canToggleHDR == true
     snapshot.hdrEnabled = snapshot.hdrAvailable && info.hdrEnabled
-    if info.hdrEnabled && !ProcessInfo.processInfo.isLowPowerModeEnabled {
-      snapshot.hdrHeadroom = max(1, player.mainWindow.window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1)
-    }
     snapshot.crop = info.unsureCrop
     model.receive(snapshot)
   }
