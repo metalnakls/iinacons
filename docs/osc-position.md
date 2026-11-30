@@ -14,7 +14,7 @@ including equal image rectangles in different viewports, migration, portrait
 rotation, and small windows. Live fullscreen transition animation remains a
 separate runtime check; the supplied screenshots were historical references.
 
-The floating and docked transport rows are SwiftUI. The floating host and its transport stack are constrained to the full bar width so the timeline expands with the glass. `other/tests/transport-controls-smoke.py` checks the hosted width at multiple window sizes. `OSCTimelineState` receives
+The floating and docked transport rows are SwiftUI. The floating host and its transport stack are constrained to the full bar width so the timeline expands with the glass. The row reserves the playback button height. The glass view takes the row height plus its vertical insets in both settings states. `other/tests/transport-controls-smoke.py` checks the hosted width at multiple window sizes. `OSCTimelineState` receives
 the player snapshot; `OSCTimelineActions` sends seek, scrub and A–B interactions
 back through the existing player. Docked Force Touch speed controls retain AppKit's
 multilevel accelerator at the platform boundary. Quick Settings continues to

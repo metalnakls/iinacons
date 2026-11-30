@@ -100,11 +100,11 @@ class TranslucentView: NSView {
 
     subviews.forEach { $0.removeFromSuperview() }
     addSubview(container!)
-    container!.padding(.all)
     if contentPlacement == .aboveMaterial {
       addSubview(wrapper, positioned: .above, relativeTo: container)
       wrapper.padding(.all)
     }
+    constrainMaterial(container!)
     contentPlane = wrapper
     container?.setOwnExtendedDynamicRange(contentEDREnabled, headroom: contentEDRHeadroom)
     wrapper.setExtendedDynamicRange(contentEDREnabled, headroom: contentEDRHeadroom)
@@ -117,6 +117,10 @@ class TranslucentView: NSView {
     contentEDRHeadroom = headroom
     container?.setOwnExtendedDynamicRange(enabled, headroom: headroom)
     contentPlane?.setExtendedDynamicRange(enabled, headroom: headroom)
+  }
+
+  func constrainMaterial(_ material: NSView) {
+    material.padding(.all)
   }
 
   func addContentPadding() {

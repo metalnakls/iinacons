@@ -84,12 +84,6 @@ enum OSCFloatingGeometry {
             y: videoRect.minY + videoRect.height * vertical)
   }
 
-  /// The playback material follows only the transport row when settings expand.
-  static func playbackMaterialRect(row: NSRect, bounds: NSRect, verticalInset: CGFloat) -> NSRect {
-    NSRect(x: bounds.minX, y: row.minY - verticalInset, width: bounds.width,
-           height: row.height + 2 * verticalInset).intersection(bounds)
-  }
-
   static func fractions(for anchor: NSPoint, in videoRect: NSRect, barSize: NSSize) -> NSPoint {
     guard videoRect.width > 0, videoRect.height > 0 else { return .zero }
     return NSPoint(x: (anchor.x + barSize.width / 2 - videoRect.minX) / videoRect.width,
@@ -113,7 +107,6 @@ class OSCFloatingView: TranslucentView {
   private let dissolveBlur = CIFilter(name: "CIGaussianBlur")!
   private var prefersUnfilteredVisibleAppearance = false
   private var dissolveAnimationInProgress = false
-  private let playbackMaterialMask = CAShapeLayer()
 
   let settingsStack = NSStackView()
   var oscBottomView: TimeLabelOverflowedStackView!
@@ -185,21 +178,14 @@ class OSCFloatingView: TranslucentView {
     }
   }
 
-  override func layout() {
-    super.layout()
-    guard let material = container, let row = oscBottomView,
-          material.window != nil, row.window === material.window else { return }
-    let rowInMaterial = material.convert(row.bounds, from: row)
-    let rect = OSCFloatingGeometry.playbackMaterialRect(row: rowInMaterial, bounds: material.bounds,
-                                                        verticalInset: OSCDesignMetrics.floatingVerticalInset)
-    guard !rect.isEmpty else { return }
-    material.wantsLayer = true
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    playbackMaterialMask.frame = material.bounds
-    playbackMaterialMask.path = CGPath(roundedRect: rect, cornerWidth: 24, cornerHeight: 24, transform: nil)
-    material.layer?.mask = playbackMaterialMask
-    CATransaction.commit()
+  override func constrainMaterial(_ material: NSView) {
+    NSLayoutConstraint.activate([
+      material.leadingAnchor.constraint(equalTo: leadingAnchor),
+      material.trailingAnchor.constraint(equalTo: trailingAnchor),
+      material.bottomAnchor.constraint(equalTo: bottomAnchor),
+      material.heightAnchor.constraint(equalTo: oscBottomView.heightAnchor,
+                                       constant: 2 * OSCDesignMetrics.floatingVerticalInset),
+    ])
   }
 
   override func setStyle(_ newStyle: TranslucentView.Style, force: Bool = false) {

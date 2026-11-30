@@ -78,7 +78,7 @@ final class ProbeTimeLabel: NSTextField {
   override func mouseDown(with event: NSEvent) { mouseDownCount += 1 }
 }
 
-enum OSCDesignMetrics { static let floatingHorizontalInset: CGFloat = @@FLOATING_INSET@@; static let dockedTransportSpacing: CGFloat = 16 }
+enum OSCDesignMetrics { static let floatingVerticalInset: CGFloat = 8; static let floatingHorizontalInset: CGFloat = @@FLOATING_INSET@@; static let dockedTransportSpacing: CGFloat = 16 }
 @@STACK_CLASS@@
 
 final class TransportHarness {
@@ -198,6 +198,11 @@ final class FloatingContentHarness: NSView {
 @@HIT_TEST_METHOD@@
 }
 
+final class MaterialHarness: NSView {
+  let oscBottomView = NSView()
+@@MATERIAL_METHOD@@
+}
+
 @main
 struct TransportSmoke {
 static func main() {
@@ -206,6 +211,21 @@ let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 260),
   styleMask: [.borderless], backing: .buffered, defer: false)
 precondition(!window.isVisible, "Fixture must remain unshown")
 let root = window.contentView!
+let bar = MaterialHarness(frame: NSRect(x: 0, y: 0, width: 460, height: 40))
+root.addSubview(bar)
+let glass = NSGlassEffectView()
+glass.translatesAutoresizingMaskIntoConstraints = false
+bar.addSubview(glass)
+bar.addSubview(bar.oscBottomView)
+bar.oscBottomView.translatesAutoresizingMaskIntoConstraints = false
+bar.oscBottomView.heightAnchor.constraint(equalToConstant: 24).isActive = true
+bar.constrainMaterial(glass)
+for height in [40.0, 320, 40] {
+  bar.setFrameSize(NSSize(width: 460, height: height))
+  bar.layoutSubtreeIfNeeded()
+  precondition(glass.frame == NSRect(x: 0, y: 0, width: 460, height: 40))
+}
+bar.removeFromSuperview()
 let owner = OSCFloatingViewHarness(frame: NSRect(x: 37, y: 29, width: 960, height: 100))
 root.addSubview(owner)
 let wrapper = NSView(frame: NSRect(x: 23, y: 17, width: 390, height: 72))
@@ -254,6 +274,7 @@ for width in [285.0, 640.0, 900.0] {
   wrapper.setFrameSize(NSSize(width: width + 30, height: 72))
   root.layoutSubtreeIfNeeded()
   content.layoutSubtreeIfNeeded()
+  precondition(floating.bounds.height >= PlaybackControlStyle.oscButtonSide, "Transport row lost its control height")
   let host = transport.floatingOSCTransport!
   precondition(host.bounds.width >= floating.bounds.width - 1 && host.bounds.height > 0,
     "The SwiftUI playback row must fill the floating bar at width \(width): host=\(host.bounds.width), bar=\(floating.bounds.width)")
@@ -318,6 +339,7 @@ print("PASS: SwiftUI floating and docked hosts, pressure controls, hit routing, 
 
 swift = (swift.replace("@@FLOATING_SWIFTUI@@", floating_swiftui)
          .replace("@@TRANSPORT_METHOD@@", transport_method)
+         .replace("@@MATERIAL_METHOD@@", extract_method(owner_source, "override func constrainMaterial").replace("override func", "func"))
          .replace("@@RESET_METHOD@@", reset_method)
          .replace("@@ATTACH_METHOD@@", attach_method)
          .replace("@@DOCKED_METHOD@@", docked_method)

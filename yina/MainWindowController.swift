@@ -1420,6 +1420,8 @@ class MainWindowController: PlayerWindowController {
     floating.alignment = .centerY
     floating.spacing = OSCDesignMetrics.floatingHorizontalInset
     floating.addView(oscTransportView, in: .leading)
+    floating.heightAnchor.constraint(greaterThanOrEqualToConstant: PlaybackControlStyle.oscButtonSide).isActive = true
+    oscTransportView.heightAnchor.constraint(equalTo: floating.heightAnchor).isActive = true
     oscTransportView.widthAnchor.constraint(equalTo: floating.widthAnchor).isActive = true
     floating.setVisibilityPriority(.mustHold, for: oscTransportView)
   }
