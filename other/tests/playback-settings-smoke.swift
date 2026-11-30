@@ -152,8 +152,8 @@ struct PlaybackSettingsSmoke {
     transport.playing = false
     let stopped = renderedGrid()
     print("grid pixels paused=\(paused.dots.count) playing=\(playing.dots.count) later=\(later.dots.count) stopped=\(stopped.dots.count) inset=\(paused.bottomInset)")
-    precondition(playing.dots != later.dots && playing.dots.count > paused.dots.count)
-    precondition(stopped.dots == paused.dots && paused.bottomInset >= 8)
+    precondition(playing.dots != later.dots && !paused.dots.isEmpty)
+    precondition(!stopped.dots.isEmpty && stopped.dots == renderedGrid().dots && paused.bottomInset >= 8)
     precondition(!playerWindow.isVisible, "The geometry check must not show a window")
     playerWindow.close()
 

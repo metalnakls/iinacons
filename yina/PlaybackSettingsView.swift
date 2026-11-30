@@ -23,6 +23,24 @@ struct PlaybackAudioDots: View {
   }
 }
 
+private struct PlaybackDotAnimation: View {
+  let playing: Bool
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var elapsed: TimeInterval = 0
+  @State private var started: Date?
+
+  var body: some View {
+    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: started == nil)) { tick in
+      PlaybackAudioDots(phase: elapsed + (started.map { max(0, tick.date.timeIntervalSince($0)) } ?? 0))
+    }
+    .onChange(of: playing && !reduceMotion, initial: true) { _, running in
+      let now = Date()
+      if let started { elapsed += now.timeIntervalSince(started) }
+      started = running ? now : nil
+    }
+  }
+}
+
 enum PlaybackSettingsTrackKind: String { case video, audio, subtitles = "sub" }
 
 struct PlaybackSettingsChoice: Identifiable, Equatable {
@@ -461,7 +479,6 @@ struct PlaybackSettingsView: View {
 struct PlaybackSettingsCards: View {
   @ObservedObject var model: PlaybackSettingsModel
   let isPlaying: () -> Bool
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var cropOpen = false
   @State private var equalizerDragStart: [Int: Double] = [:]
   private let cardWidth: CGFloat = 198.8
@@ -565,10 +582,8 @@ struct PlaybackSettingsCards: View {
   private var equalizer: some View {
     bubble(GeometryReader { geometry in
       ZStack {
-        if model.snapshot.audioID > 0 && isPlaying() {
-          TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { tick in
-            PlaybackAudioDots(phase: reduceMotion ? 0 : tick.date.timeIntervalSinceReferenceDate)
-          }
+        if model.snapshot.audioID > 0 {
+          PlaybackDotAnimation(playing: isPlaying())
         }
         Canvas { context, size in
           func y(_ gain: Double) -> CGFloat { size.height / 2 - CGFloat(gain / 12) * size.height * 0.425 }
