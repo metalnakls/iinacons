@@ -150,6 +150,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self, weak player] _ in
       MainActor.assumeIsolated {
         guard let self, let player, generation == self.audioMeterGeneration, !self.levelReadPending else { return }
+        if player.info.state == .paused { return }
         self.levelReadPending = true
         player.readOSCAudioLevel { [weak self] level in
           guard let self, generation == audioMeterGeneration else { return }
@@ -182,6 +183,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
         observations.append(NotificationCenter.default.addObserver(forName: name, object: player, queue: .main) {
           [weak self] _ in
           MainActor.assumeIsolated {
+            if name == .yinaFileLoaded || name == .yinaAIDChanged { self?.stopAudioMeter() }
             self?.refresh()
             if name == .yinaFileLoaded { self?.refreshDevices() }
           }

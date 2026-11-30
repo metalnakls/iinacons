@@ -16,14 +16,15 @@ import SwiftUI
   }
 }
 
-private struct PlaybackAudioWave: View {
+struct PlaybackAudioWave: View {
   @ObservedObject var levels: PlaybackAudioLevels
 
   var body: some View {
+    let samples = levels.samples
     Canvas { context, size in
       var path = Path()
-      let first = PlaybackAudioLevels.count - levels.samples.count
-      for (index, level) in levels.samples.enumerated() where level > 0 {
+      let first = PlaybackAudioLevels.count - samples.count
+      for (index, level) in samples.enumerated() where level > 0 {
         let x = size.width * CGFloat(first + index) / CGFloat(PlaybackAudioLevels.count - 1)
         let halfHeight = size.height * level / 2
         path.move(to: CGPoint(x: x, y: size.height / 2 - halfHeight))

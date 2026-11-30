@@ -22,7 +22,17 @@ struct PlaybackSettingsSmoke {
     model.audioLevels.append(decibels: -.infinity)
     precondition(model.audioLevels.samples.count == 38 && model.audioLevels.samples.last == 0)
     precondition(abs(model.audioLevels.samples[0] - 0.1) < 0.0001)
+    func visibleBars() -> Int {
+      let wave = PlaybackAudioWave(levels: model.audioLevels).frame(width: 199, height: 70)
+      guard let image = ImageRenderer(content: wave).cgImage else { fatalError("Missing waveform image") }
+      let pixels = NSBitmapImageRep(cgImage: image)
+      return (0..<pixels.pixelsWide).filter {
+        (pixels.colorAt(x: $0, y: pixels.pixelsHigh / 2)?.alphaComponent ?? 0) > 0.5
+      }.count
+    }
+    precondition(visibleBars() > 38, "Decoded levels must draw visible bars")
     model.audioLevels.clear()
+    precondition(visibleBars() == 0, "Empty history must clear the bars")
     precondition(model.audioLevels.samples.isEmpty)
     var state = PlaybackSettingsSnapshot()
     state.hasMedia = true
