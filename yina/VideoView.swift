@@ -588,6 +588,21 @@ class VideoView: NSView {
 
 // MARK: - HDR
 
+private struct HDRPlaybackPolicy {
+  enum Output { case sdr, nativeHDR, expandedSDR }
+
+  let sourceIsHDR: Bool
+  let available: Bool
+  let output: Output
+
+  init?(transfer: String?, displaySupportsEDR: Bool, enabled: Bool, expandSDR: Bool, lowPower: Bool) {
+    guard let transfer, !transfer.isEmpty, transfer != "unknown", transfer != "auto" else { return nil }
+    sourceIsHDR = transfer == "hlg" || transfer == "pq"
+    available = displaySupportsEDR && (sourceIsHDR || (expandSDR && !lowPower))
+    output = available && enabled ? (sourceIsHDR ? .nativeHDR : .expandedSDR) : .sdr
+  }
+}
+
 extension VideoView {
   func refreshEdrMode() {
     player.mainWindow.pipTransitionTrace?.sample("hdr-refresh-request")
@@ -624,32 +639,37 @@ extension VideoView {
 #endif
     // Missing source metadata is not proof of SDR. Never enable expansion while
     // opening/seeking between sources before mpv has reported the transfer function.
-    guard let gamma = edrSourceMetadata[MPVProperty.videoParamsGamma],
-          !gamma.isEmpty, gamma != "unknown", gamma != "auto" else {
+#if IINA_ENABLE_METAL_RENDERER
+    let expandSDR = Preference.bool(for: .enableToneMapping)
+#else
+    let expandSDR = false
+#endif
+    guard let policy = HDRPlaybackPolicy(transfer: edrSourceMetadata[MPVProperty.videoParamsGamma],
+                                         displaySupportsEDR: (window?.screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1) > 1,
+                                         enabled: player.info.hdrEnabled, expandSDR: expandSDR, lowPower: lowPowerMode) else {
       resetEdrForNewFile()
       if player.info.vid == 0 { setICCProfile() }
       return
     }
-    let edrEnabled: Bool?
-    let sourceIsHDR = isHDRVideo()
-    if sourceIsHDR {
-      edrEnabled = requestEdrMode()
-      setToneMappingForHDR(passthrough: edrEnabled == true)
-    } else {
+    switch policy.output {
+    case .nativeHDR: configureNativeHDR()
+    case .expandedSDR:
 #if IINA_ENABLE_METAL_RENDERER
-      edrEnabled = !lowPowerMode && Preference.bool(for: .enableToneMapping) ? requestEdrModeForSDR() : false
-#else
-      edrEnabled = false
+      configureExpandedSDR()
 #endif
-      setToneMappingForSDR(usingEDR: edrEnabled == true)
+      break
+    case .sdr: setICCProfile()
     }
-    let edrAvailable = edrEnabled != false
-    if player.info.hdrAvailable != edrAvailable || player.info.sourceIsHDR != sourceIsHDR {
-      player.info.sourceIsHDR = sourceIsHDR
-      player.info.hdrAvailable = edrAvailable
+    if policy.sourceIsHDR {
+      setToneMappingForHDR(passthrough: policy.output == .nativeHDR)
+    } else {
+      setToneMappingForSDR(usingEDR: policy.output == .expandedSDR)
+    }
+    if player.info.hdrAvailable != policy.available || player.info.sourceIsHDR != policy.sourceIsHDR {
+      player.info.sourceIsHDR = policy.sourceIsHDR
+      player.info.hdrAvailable = policy.available
       player.postNotification(.yinaHDRChanged)
     }
-    if edrEnabled != true { setICCProfile() }
     player.mainWindow.updateOSCExtendedDynamicRange()
   }
 
@@ -668,29 +688,7 @@ extension VideoView {
     }
   }
 
-  /// Returns `true` if the video being played is a HDR video.
-  /// - Returns: `true` if the video is known to be a HDR video, `false` if the video is SDR or the required information is not
-  ///     available.
-  private func isHDRVideo() -> Bool {
-    guard let gamma = edrSourceMetadata[MPVProperty.videoParamsGamma] else { return false }
-    let primaries = edrSourceMetadata[MPVProperty.videoParamsPrimaries] ?? "unknown"
-    let peak = Double(edrSourceMetadata[MPVProperty.videoParamsSigPeak] ?? "") ?? 0
-    logHDR("Video gamma=\(gamma), primaries=\(primaries), sig_peak=\(peak)")
-    // Transfer, not gamut, identifies PQ/HLG. HDR can use BT.709 primaries;
-    // treating that as SDR would enable inverse tone mapping on native HDR.
-    return gamma == "hlg" || gamma == "pq"
-  }
-
-  func requestEdrMode() -> Bool? {
-    guard player.mpv != nil else { return false }
-
-    guard (window?.screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1.0) > 1.0 else {
-      logHDR("HDR video was found but the display does not support EDR mode")
-      return false
-    }
-
-    guard player.info.hdrEnabled else { return nil }
-
+  private func configureNativeHDR() {
     let primaries = edrSourceMetadata[MPVProperty.videoParamsPrimaries] ?? "bt.2020"
     let name: CFString
     switch primaries {
@@ -731,7 +729,6 @@ extension VideoView {
     setRenderString(MPVOption.GPURendererOptions.targetTrc, "pq")
 #endif
     setRenderFlag(MPVOption.Screenshot.screenshotTagColorspace, true)
-    return true
   }
 
 #if IINA_ENABLE_METAL_RENDERER
@@ -739,16 +736,7 @@ extension VideoView {
   ///
   /// This keeps the conversion in mpv's per-frame color pipeline. YINA only selects an HDR output
   /// colorspace and reports the display peak; it does not render a second copy or apply its own shader.
-  private func requestEdrModeForSDR() -> Bool? {
-    guard player.mpv != nil else { return false }
-
-    guard (window?.screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1.0) > 1.0 else {
-      logHDR("Tone mapping is enabled but the display does not support EDR mode")
-      return false
-    }
-
-    guard player.info.hdrEnabled else { return nil }
-
+  private func configureExpandedSDR() {
     logHDR("Using mpv inverse tone mapping for SDR video")
     setRenderFlag(MPVOption.GPURendererOptions.iccProfileAuto, false)
     setRenderString(MPVOption.GPURendererOptions.iccProfile, "")
@@ -757,7 +745,6 @@ extension VideoView {
     setRenderString(MPVOption.GPURendererOptions.targetPrim, "display-p3")
     setRenderString(MPVOption.GPURendererOptions.targetTrc, "pq")
     setRenderFlag(MPVOption.Screenshot.screenshotTagColorspace, true)
-    return true
   }
 #endif
 
