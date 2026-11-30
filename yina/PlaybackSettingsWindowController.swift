@@ -23,9 +23,15 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
   private var embeddedHost: NSView?
   private weak var subtitleRowView: NSView?
   private var subtitleOriginalOffset: Double?
+  private weak var subtitleOffsetPlayer: PlayerCore?
+  private var subtitleMotionTimer: Timer?
+  private var subtitleMotionGeneration = 0
   private var subtitleOffsetGeneration = 0
   private var lastSubtitleOffset: Double?
+  private var subtitleTargetOffset: Double?
   private var subtitleBaselineMargin: Double = 0
+  private var subtitlePositionFraction: Double = 1
+  private var subtitleScale: Double = 1
   private let preferences = Preference.Observer()
   private var audioDevices: [PlaybackSettingsAudioDevice] = []
   private var audioDevice = "auto"
@@ -107,8 +113,8 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
 
   private func dismiss() {
     if embeddedHost != nil {
-      restoreSubtitlePosition()
       embeddedHost = nil
+      restoreSubtitlePosition()
       player?.mainWindow.setQuickSettingsHost(nil)
     }
     if isWindowLoaded { window?.orderOut(nil) }
@@ -117,16 +123,28 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
 
 
   private func beginSubtitlePositioning(for player: PlayerCore) {
+    if let previous = subtitleOffsetPlayer, previous !== player, let original = subtitleOriginalOffset {
+      subtitleMotionTimer?.invalidate()
+      previous.mpv.setAsync("sub-margin-y-offset", .integer(Int64(original.rounded())), coalescing: true)
+      subtitleOriginalOffset = nil
+      lastSubtitleOffset = nil
+      subtitleTargetOffset = nil
+    }
+    subtitleOffsetPlayer = player
     subtitleOffsetGeneration += 1
     let generation = subtitleOffsetGeneration
-    player.mpv.getStringsAsync(["sub-margin-y-offset", "sub-margin-y", "sub-pos"]) { [weak self, weak player] values in
+    player.mpv.getStringsAsync(["sub-margin-y-offset", "sub-margin-y", "sub-pos", "sub-font-size", "sub-scale"]) { [weak self, weak player] values in
       guard let self, let player, self.player === player, self.embeddedHost != nil,
             self.subtitleOffsetGeneration == generation,
             let raw = values["sub-margin-y-offset"], let offset = Double(raw),
             let margin = values["sub-margin-y"].flatMap(Double.init),
-            let position = values["sub-pos"].flatMap(Double.init) else { return }
-      self.subtitleOriginalOffset = offset
-      self.subtitleBaselineMargin = margin + (100 - position) * 7.2
+            let position = values["sub-pos"].flatMap(Double.init),
+            let fontSize = values["sub-font-size"].flatMap(Double.init),
+            let scale = values["sub-scale"].flatMap(Double.init), position > 0, scale > 0 else { return }
+      if self.subtitleOriginalOffset == nil { self.subtitleOriginalOffset = offset }
+      self.subtitleBaselineMargin = margin + fontSize / 2
+      self.subtitlePositionFraction = position / 100
+      self.subtitleScale = scale
       if let row = self.subtitleRowView { self.positionSubtitle(at: row) }
     }
   }
@@ -140,26 +158,70 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     guard video.bounds.height > 0 else { return }
     let rect = row.convert(row.bounds, to: video)
     // mpv expresses the subtitle margin in pixels scaled to a 720-point video height.
-    let target = max(0, rect.midY) * 720 / video.bounds.height - subtitleBaselineMargin
+    let rowY = max(0, rect.midY) * 720 / video.bounds.height
+    let target = (720 - (720 - rowY) / subtitlePositionFraction) / subtitleScale - subtitleBaselineMargin
     let value = Double(target.rounded())
-    guard lastSubtitleOffset != value else { return }
-    lastSubtitleOffset = value
-    player.mpv.setAsync("sub-margin-y-offset", .double(value), coalescing: true)
+    guard subtitleTargetOffset != value else { return }
+    animateSubtitleOffset(to: value, player: player, opening: true)
     DispatchQueue.main.async { [weak self] in
       guard let self, self.embeddedHost != nil else { return }
       self.model.nativeSubtitlePositioned = true
     }
   }
 
+  private func animateSubtitleOffset(to target: Double, player: PlayerCore, opening: Bool,
+                                     completion: @escaping () -> Void = {}) {
+    subtitleMotionGeneration += 1
+    let generation = subtitleMotionGeneration
+    subtitleMotionTimer?.invalidate()
+    subtitleMotionTimer = nil
+    subtitleTargetOffset = target
+    let start = lastSubtitleOffset ?? subtitleOriginalOffset ?? target
+    let duration = AccessibilityPreferences.motionReductionEnabled ? 0 :
+      (opening ? PlaybackControlStyle.Visibility.appearing.duration : PlaybackControlStyle.Visibility.disappearing.duration)
+    guard duration > 0, start != target else {
+      lastSubtitleOffset = target
+      player.mpv.setAsync("sub-margin-y-offset", .integer(Int64(target.rounded())), coalescing: true)
+      completion()
+      return
+    }
+    let began = Date.timeIntervalSinceReferenceDate
+    subtitleMotionTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self, weak player] timer in
+      MainActor.assumeIsolated {
+        guard let self, let player, self.subtitleMotionGeneration == generation else { timer.invalidate(); return }
+        let progress = min(1, max(0, (Date.timeIntervalSinceReferenceDate - began) / duration))
+        let eased = progress * progress * (3 - 2 * progress)
+        let value = (start + (target - start) * eased).rounded()
+        if self.lastSubtitleOffset != value {
+          self.lastSubtitleOffset = value
+          player.mpv.setAsync("sub-margin-y-offset", .integer(Int64(value)), coalescing: true)
+        }
+        if progress >= 1 {
+          timer.invalidate()
+          self.subtitleMotionTimer = nil
+          completion()
+        }
+      }
+    }
+    RunLoop.main.add(subtitleMotionTimer!, forMode: .common)
+  }
+
   private func restoreSubtitlePosition() {
     subtitleOffsetGeneration += 1
-    if let original = subtitleOriginalOffset {
-      player?.mpv.setAsync("sub-margin-y-offset", .double(original), coalescing: true)
-    }
-    subtitleOriginalOffset = nil
     subtitleRowView = nil
-    lastSubtitleOffset = nil
     model.nativeSubtitlePositioned = false
+    guard let original = subtitleOriginalOffset, let player = subtitleOffsetPlayer else {
+      subtitleOriginalOffset = nil
+      lastSubtitleOffset = nil
+      return
+    }
+    animateSubtitleOffset(to: original, player: player, opening: false) { [weak self, weak player] in
+      guard let self, self.embeddedHost == nil, self.subtitleOffsetPlayer === player else { return }
+      self.subtitleOriginalOffset = nil
+      self.subtitleOffsetPlayer = nil
+      self.lastSubtitleOffset = nil
+      self.subtitleTargetOffset = nil
+    }
   }
 
   func windowDidChangeScreen(_ notification: Notification) {
@@ -189,7 +251,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
       let names: [Notification.Name] = [
         .yinaTracklistChanged, .yinaVIDChanged, .yinaAIDChanged, .yinaSIDChanged,
         .yinaVideoEqualizerChanged, .yinaAFChanged, .yinaSubVisibilityChanged, .yinaSubDelayChanged,
-        .yinaSubtitleTextChanged, .yinaHDRChanged,
+        .yinaSubtitleTextChanged, .yinaSubScaleChanged, .yinaHDRChanged,
         .yinaFileLoaded, .yinaPlayerStopped, .yinaPlayerShutdown,
       ]
       for name in names {
@@ -198,6 +260,9 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
           MainActor.assumeIsolated {
             if name == .yinaFileLoaded { self?.refreshDevices() }
             else { self?.refresh() }
+            if name == .yinaSubScaleChanged, let self, self.embeddedHost != nil, let player = self.player {
+              self.beginSubtitlePositioning(for: player)
+            }
           }
         })
       }

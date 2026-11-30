@@ -80,6 +80,26 @@ struct PlaybackSettingsSmoke {
                                               visibleSize: NSSize(width: 660, height: 550))
                  == NSSize(width: 660, height: 550), "Small-display bounds not honored")
 
+    // Exercise the production card's row measurement in an unshown player-sized window.
+    let playerWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 720),
+                                styleMask: [.borderless], backing: .buffered, defer: false)
+    let cardHost = NSHostingView(rootView: PlaybackSettingsCards(model: model))
+    cardHost.frame = NSRect(x: 150, y: 40, width: 600, height: 540)
+    playerWindow.contentView!.addSubview(cardHost)
+    var reportedRow: NSView?
+    model.subtitleRowMoved = { reportedRow = $0 }
+    cardHost.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    cardHost.layoutSubtreeIfNeeded()
+    guard let subtitleRow = reportedRow else { fatalError("Subtitle row did not report its geometry") }
+    let subtitleRect = subtitleRow.convert(subtitleRow.bounds, to: playerWindow.contentView)
+    precondition(subtitleRect.height > 0 && subtitleRect.midY > 40 && subtitleRect.midY < 580,
+                 "Subtitle row is outside the visible settings host")
+    print("subtitle-row-y=\(subtitleRect.midY)")
+    precondition(!playerWindow.isVisible, "The geometry check must not show a window")
+    model.subtitleRowMoved = { _ in }
+    playerWindow.close()
+
     let panel = PlaybackSettingsPanel(model: model)
     func settle() {
       RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
