@@ -89,7 +89,7 @@ private struct ActionProbe: PrimitiveButtonStyle {
     controls.update(from: transport)
     precondition(controls.button == .ready(.pause))
 
-    for placement in [PlaybackButton.Placement.floating, .docked, .miniPlayer] {
+    for placement in [PlaybackButton.Placement.osc, .miniPlayer] {
       let view = PlaybackButton(controls: controls, placement: placement) {
         transport.setPaused(!transport.effectivePaused)
         controls.update(from: transport)
@@ -115,7 +115,8 @@ private struct ActionProbe: PrimitiveButtonStyle {
       precondition(controls.button == .ready(.pause) && host.fittingSize == before)
     }
 
-    for placement in [PlaybackButton.Placement.floating, .docked] {
+    do {
+      let placement = PlaybackButton.Placement.osc
       for appearance in [ColorScheme.light, .dark] {
         for white: CGFloat in [1, 4] {
           let view = PlaybackButton(controls: controls, placement: placement, headroom: white, togglePlayback: {})
@@ -159,6 +160,7 @@ private struct ActionProbe: PrimitiveButtonStyle {
       }
     }
     checkHostedButtons()
+    checkSeekingTransition()
     AppEnvironment.defaults.set(4, forKey: Preference.Key.oscDissolveAppearDuration.rawValue)
     AppEnvironment.defaults.set(5, forKey: Preference.Key.oscDissolveDisappearDuration.rawValue)
     AppEnvironment.defaults.set(80, forKey: Preference.Key.oscDissolveBlurRadius.rawValue)
@@ -176,7 +178,8 @@ private struct ActionProbe: PrimitiveButtonStyle {
 
   /// Attaching the host supplies the actual display backing scale before AppKit rasterizes it.
   @MainActor static func checkHostedButtons() {
-    for placement in [PlaybackButton.Placement.floating, .docked] {
+    do {
+      let placement = PlaybackButton.Placement.osc
       let states: [PlaybackButtonState] = [.ready(.play), .ready(.pause), .seeking(.pause)]
       let controls = states.map { state in
         var transport = PlaybackTransport()
@@ -220,6 +223,54 @@ private struct ActionProbe: PrimitiveButtonStyle {
       let tolerance = window.backingScaleFactor >= 2 ? 2 : 16 // Thin strokes have partial pixel coverage at 1×.
       precondition(peaks[0] == 255 && peaks.allSatisfy { 255 - $0 <= tolerance }, "Hosted glyph lost its foreground")
     }
+  }
+
+  /// Reuse the same mounted control. Creating a fresh view per state cannot catch an animation leaking into Play.
+  @MainActor static func checkSeekingTransition() {
+    AppEnvironment.defaults.set(false, forKey: Preference.Key.disableAnimations.rawValue)
+    let controls = PlaybackControls()
+    var transport = PlaybackTransport()
+    _ = transport.fileStarted(media, pauseWhenOpen: true)
+    _ = transport.fileLoaded(media)
+    _ = transport.outputReady()
+    controls.update(from: transport)
+    let button = PlaybackButton(controls: controls, placement: .osc, togglePlayback: {})
+    let host = NSHostingView(rootView: button.frame(width: 40, height: 40).background(Color.black))
+    let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize),
+                          styleMask: [.borderless], backing: .buffered, defer: false)
+    window.contentView = host
+    func ink(after delay: Double) -> Set<Int> {
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: delay))
+      host.layoutSubtreeIfNeeded()
+      let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+      host.cacheDisplay(in: host.bounds, to: rep)
+      var lit = Set<Int>()
+      for y in 0..<rep.pixelsHigh {
+        for x in 0..<rep.pixelsWide {
+          var pixel = [Int](repeating: 0, count: rep.samplesPerPixel)
+          rep.getPixel(&pixel, atX: x, y: y)
+          if pixel[0] > 24 { lit.insert(y * rep.pixelsWide + x) }
+        }
+      }
+      return lit
+    }
+    let play = ink(after: 0.04)
+    precondition(!play.isEmpty)
+    _ = transport.observeSeek(media)
+    controls.update(from: transport)
+    let first = ink(after: 0.05)
+    let next = ink(after: 0.17)
+    precondition(!first.isEmpty && !next.isEmpty && first != play && next != play,
+                 "Seeking must replace Play with native activity in the same mounted button")
+    _ = transport.observeRestart(media)
+    controls.update(from: transport)
+    precondition(ink(after: 0.04) == play && ink(after: 0.22) == play, "Activity motion carried into the play symbol")
+    transport.setPaused(false)
+    controls.update(from: transport)
+    let pause = ink(after: 0.05)
+    precondition(!pause.isEmpty && pause != play && ink(after: 0.16) == pause)
+    precondition(!window.isVisible)
+    AppEnvironment.defaults.set(true, forKey: Preference.Key.disableAnimations.rawValue)
   }
 
   @MainActor static func arrowPeak(appearance: ColorScheme, headroom: CGFloat) -> Float {

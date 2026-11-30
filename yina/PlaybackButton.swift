@@ -4,7 +4,11 @@ import SwiftUI
 
 /// What pressing the control will do is meaningful even while a seek is pending.
 enum PlaybackButtonState: Equatable {
-  enum Action { case play, pause }
+  enum Action {
+    case play, pause
+
+    var symbol: String { self == .play ? "play.fill" : "pause.fill" }
+  }
 
   case ready(Action)
   case seeking(Action)
@@ -22,14 +26,6 @@ enum PlaybackButtonState: Equatable {
 
   func displayed(showSeeking: Bool) -> Self {
     showSeeking ? self : .ready(action)
-  }
-
-  var symbol: String {
-    switch self {
-    case .ready(.play): "play.fill"
-    case .ready(.pause): "pause.fill"
-    case .seeking: "progress.indicator"
-    }
   }
 
   var showsActivity: Bool {
@@ -55,13 +51,26 @@ struct PlaybackButtonGlyph: View {
   let animateActivity: Bool
   @ScaledMetric(relativeTo: .body) private var side = NSFont.systemFontSize(for: .large)
 
+  private func symbol(_ name: String) -> some View {
+    Image(systemName: name).resizable().scaledToFit().frame(width: side, height: side)
+  }
+
+  @ViewBuilder private var content: some View {
+    switch state {
+    case .ready(let action):
+      symbol(action.symbol)
+    case .seeking where animateActivity:
+      // The native progress view owns its animation. Only its visible strokes receive OSC white.
+      foreground.mask {
+        ProgressView().progressViewStyle(.circular).controlSize(.small).fixedSize()
+      }
+    case .seeking:
+      symbol("progress.indicator")
+    }
+  }
+
   var body: some View {
-    Image(systemName: state.symbol)
-      .resizable()
-      .scaledToFit()
-      .symbolRenderingMode(.monochrome)
-      .symbolEffect(PlaybackControlStyle.seekActivity, isActive: state.showsActivity && animateActivity)
-      .frame(width: side, height: side)
+    content
       .foregroundStyle(foreground)
       .accessibilityHidden(true)
   }
@@ -69,14 +78,10 @@ struct PlaybackButtonGlyph: View {
 
 struct PlaybackButton: View {
   enum Placement {
-    case floating, docked, miniPlayer
+    case osc, miniPlayer
 
-    var plainButtonSide: CGFloat? {
-      switch self {
-      case .floating: nil // The circular glass button takes its native fitting size.
-      case .docked: PlaybackControlStyle.dockedButtonSide
-      case .miniPlayer: PlaybackControlStyle.miniPlayerButtonSide
-      }
+    var buttonSide: CGFloat {
+      self == .osc ? PlaybackControlStyle.oscButtonSide : PlaybackControlStyle.miniPlayerButtonSide
     }
   }
 
@@ -98,7 +103,7 @@ struct PlaybackButton: View {
       Color(nsColor: PlaybackControlStyle.foreground(headroom: headroom))
     return Button(action: togglePlayback) {
       PlaybackButtonGlyph(state: state, foreground: foreground, animateActivity: !reduceMotion && !animationsDisabled)
-        .frame(width: placement.plainButtonSide, height: placement.plainButtonSide)
+        .frame(width: placement.buttonSide, height: placement.buttonSide)
         .contentShape(.rect)
     }
     .accessibilityLabel(state.action == .play ? Text("history_window.menu.play") : Text("menu.pause"))
@@ -107,19 +112,10 @@ struct PlaybackButton: View {
   }
 
   var body: some View {
-    Group {
-      switch placement {
-      case .floating:
-        button
-          .buttonStyle(.glass(PlaybackControlStyle.floatingGlass.swiftUI))
-          .buttonBorderShape(.circle)
-          .controlSize(.large)
-      case .docked, .miniPlayer:
-        button.buttonStyle(.plain)
-      }
-    }
-    .fixedSize()
-    .allowedDynamicRange(headroom > 1 ? .high : .standard)
+    button
+      .buttonStyle(.plain)
+      .fixedSize()
+      .allowedDynamicRange(headroom > 1 ? .high : .standard)
   }
 }
 

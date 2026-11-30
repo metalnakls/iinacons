@@ -1,16 +1,8 @@
 import AppKit
-import SwiftUI
-import Symbols
 
 /// Shared native styles for controls presented over playback.
 enum PlaybackControlStyle {
-  struct Material {
-    let appKit: NSGlassEffectView.Style
-    let swiftUI: Glass
-  }
-
-  static let floatingGlass = Material(appKit: .clear, swiftUI: .clear)
-  static let seekActivity = RotateSymbolEffect.rotate.clockwise.wholeSymbol
+  static let clearGlass = NSGlassEffectView.Style.clear
 
   enum Visibility {
     case appearing, disappearing
@@ -42,7 +34,7 @@ enum PlaybackControlStyle {
   }
 
   static let floatingArrowSide: CGFloat = 32
-  static let dockedButtonSide: CGFloat = 24
+  static let oscButtonSide: CGFloat = 24
   static let miniPlayerButtonSide: CGFloat = 28
 
   static func foreground(headroom: CGFloat) -> NSColor {

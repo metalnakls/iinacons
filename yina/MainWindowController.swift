@@ -675,7 +675,7 @@ class MainWindowController: PlayerWindowController {
       button!.translatesAutoresizingMaskIntoConstraints = false
       button!.bezelStyle = .smallSquare
       button!.isBordered = false
-      button!.size(width: PlaybackControlStyle.dockedButtonSide, height: PlaybackControlStyle.dockedButtonSide)
+      button!.size(width: PlaybackControlStyle.oscButtonSide, height: PlaybackControlStyle.oscButtonSide)
     }
 
     self.oscSpeedLabelLeftContainer = NSView()
@@ -1373,7 +1373,6 @@ class MainWindowController: PlayerWindowController {
     leftLabel.textColor = labelColor
     rightLabel.textColor = labelColor
 
-    playButton.rootView.placement = enabled ? .floating : .docked
     updateArrowButtons()
     updateOSCExtendedDynamicRange(force: true)
   }

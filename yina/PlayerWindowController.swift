@@ -213,7 +213,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
         self.updateTitle()
     }
 
-    playButton = PlaybackButtonHost(rootView: PlaybackButton(controls: player.playbackControls, placement: .docked) { [weak self] in
+    playButton = PlaybackButtonHost(rootView: PlaybackButton(controls: player.playbackControls, placement: .osc) { [weak self] in
       self?.playButtonAction()
     })
     playButton.translatesAutoresizingMaskIntoConstraints = false

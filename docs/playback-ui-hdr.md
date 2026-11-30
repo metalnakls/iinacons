@@ -20,7 +20,7 @@ Layer HDR tags alone do not brighten an SDR source color. Overlay content is
 above its native glass material to retain its HDR values.
 
 `PlaybackControlStyle.foreground(headroom:)` supplies the SwiftUI play, pause
-and seeking symbols and AppKit transport arrows. The button applies the
+symbols, the seeking indicator and AppKit transport arrows. The button applies the
 corresponding SwiftUI dynamic range to all three states. Run
 `python3 other/tests/osc-button-color-smoke.py` for the rendered comparison.
 The fixture checks floating and docked glyphs in extended-linear pixels and

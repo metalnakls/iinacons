@@ -26,7 +26,9 @@ position paused.
 
 The floating, docked and mini-player controls read `PlaybackControls.button`.
 Its action follows the transport's effective pause intent. A pending seek shows
-the activity symbol in the same slot, and pressing the button still calls
+the native circular progress indicator in the same slot. Play and Pause have
+static glyphs. Reduce Motion or Disable Animations uses a static activity symbol.
+The floating OSC owns the glass behind its plain playback button. Pressing the button still calls
 `PlayerCore.togglePause(source: "play-button")`. On restart it shows the action
 for the *current* intent, including a pause or resume requested during the seek.
 The seeking-indicator preference changes presentation immediately. The OSC
@@ -36,8 +38,8 @@ stays visible until the transport finishes seeking with either preference value.
 compares rendered glyphs in light and dark at SDR and HDR headroom, and checks
 their location against the button's bounds. Its AppKit bitmap check attaches
 the host to an unshown window so SwiftUI gets the display's backing scale.
-The main window
-owns auto-hide and the center buffering overlay. Run
+The fixture also switches the same mounted button through a seek and samples
+Play and Pause afterward to detect leftover motion. The main window owns auto-hide and the center buffering overlay. Run
 `python3 other/tests/buffer-indicator-state-smoke.py` for those transitions.
 
 The standalone transport fixture exercises reordered replies, startup readiness,

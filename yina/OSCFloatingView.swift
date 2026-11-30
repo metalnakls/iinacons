@@ -186,7 +186,7 @@ class OSCFloatingView: TranslucentView {
 
   override func setStyle(_ newStyle: TranslucentView.Style, force: Bool = false) {
     super.setStyle(.liquidGlass, force: force)
-    (container as? NSGlassEffectView)?.style = PlaybackControlStyle.floatingGlass.appKit
+    (container as? NSGlassEffectView)?.style = PlaybackControlStyle.clearGlass
   }
 
   /// Sets the starting blur without animation. Used only while the OSC is fully transparent.
