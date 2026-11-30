@@ -987,13 +987,9 @@ class MainWindowController: PlayerWindowController {
 
     if (compactUI && !hasLeadingSidebar) || fsState != .windowed {
       window.toolbar = nil
-    } else if hasLeadingSidebar {
-      window.toolbar = NSToolbar()
-      window.toolbarStyle = .unified
-      window.toolbar?.displayMode = .iconOnly
     } else {
       window.toolbar = NSToolbar()
-      window.toolbarStyle = .unifiedCompact
+      window.toolbarStyle = .unified
       window.toolbar?.displayMode = .iconOnly
     }
   }
