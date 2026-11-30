@@ -141,7 +141,7 @@ class OSCButton: NSButton {
       // Give the glass button glyph the same explicit white foreground pass
       // as transport icons, using AppKit's image rect and retaining the native
       // bezel, tracking, hover and focus handling.
-      if isEnabled, let image, let cell = cell as? NSButtonCell {
+      if imagePosition != .noImage, isEnabled, let image, let cell = cell as? NSButtonCell {
         drawExtendedDynamicRangeImage(image, in: cell.imageRect(forBounds: bounds))
       }
       return
@@ -154,7 +154,7 @@ class OSCButton: NSButton {
       transform.translateX(by: -bounds.midX, yBy: -bounds.midY)
       transform.concat()
     }
-    if extendedDynamicRangeHeadroom > 1, let image {
+    if imagePosition != .noImage, extendedDynamicRangeHeadroom > 1, let image {
       drawExtendedDynamicRangeImage(image)
     } else {
       super.draw(dirtyRect)
@@ -195,6 +195,57 @@ class OSCButton: NSButton {
       context.duration = pressed ? 0.1 : 0.15
       context.timingFunction = CAMediaTimingFunction(name: pressed ? .easeInEaseOut : .easeOut)
       animator().visualScale = scale
+    }
+  }
+}
+
+/// Seeking replaces the glyph inside the transport button without changing its stack footprint.
+final class PlaybackButton: OSCButton {
+  private final class Spinner: NSProgressIndicator {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  }
+
+  private lazy var spinner: NSProgressIndicator = {
+    let view = Spinner()
+    view.style = .spinning
+    view.controlSize = .small
+    view.isDisplayedWhenStopped = false
+    view.translatesAutoresizingMaskIntoConstraints = false
+    view.setAccessibilityElement(false)
+    addSubview(view)
+    NSLayoutConstraint.activate([
+      view.centerXAnchor.constraint(equalTo: centerXAnchor),
+      view.centerYAnchor.constraint(equalTo: centerYAnchor),
+    ])
+    return view
+  }()
+  private var restingImagePosition: NSControl.ImagePosition?
+  private var restingTitle = ""
+
+  func setSeeking(_ seeking: Bool) {
+    guard seeking != (restingImagePosition != nil) else { return }
+    if seeking {
+      restingImagePosition = imagePosition
+      restingTitle = title
+      title = ""
+      imagePosition = .noImage
+      spinner.startAnimation(nil)
+    } else if let position = restingImagePosition {
+      spinner.stopAnimation(nil)
+      title = restingTitle
+      imagePosition = position
+      restingImagePosition = nil
+    }
+    needsDisplay = true
+  }
+
+  override func setQuickTimeStyle(_ enabled: Bool, role: Role = .standard) {
+    // Measure the native bezel with the play/pause image even during a seek.
+    if let position = restingImagePosition { imagePosition = position }
+    super.setQuickTimeStyle(enabled, role: role)
+    if restingImagePosition != nil {
+      restingImagePosition = imagePosition
+      imagePosition = .noImage
     }
   }
 }

@@ -66,7 +66,7 @@ class BufferIndicatorView: TranslucentView {
 
   func update() {
     guard mainWindow.loaded else { return }
-    if player.isWaitingForRemoteMedia || player.isWaitingForPlayback {
+    if player.info.isSeeking || player.isWaitingForRemoteMedia || player.isWaitingForPlayback {
       updateNetworkState()
       return
     }
@@ -80,13 +80,11 @@ class BufferIndicatorView: TranslucentView {
     }
   }
 
-  /// Update the state of the throbber indicating buffering or seeking is occurring.
-  /// - Important: The mpv
-  ///     [cache-buffering-state](https://mpv.io/manual/stable/#command-interface-cache-buffering-state)
-  ///     property is only valid when
-  ///     [paused-for-cache](https://mpv.io/manual/stable/#command-interface-paused-for-cache) is `true`
-  ///     and can not be used to provide an indication of progress when seeking.
   func updateNetworkState() {
+    if player.info.isSeeking {
+      isHidden = true
+      return
+    }
     if player.isWaitingForRemoteMedia {
       progressLabel.stringValue = NSLocalizedString("main.reconnecting", comment: "Reconnecting…")
       detailLabel.stringValue = NSLocalizedString("main.reconnecting_paused", comment: "Playback paused")
@@ -100,22 +98,15 @@ class BufferIndicatorView: TranslucentView {
       isHidden = false
       return
     }
-    guard player.info.pausedForCache && Preference.bool(for: .showBufferingThrobber)
-            || player.info.isSeeking && Preference.bool(for: .showSeekingThrobber) else {
+    guard player.info.pausedForCache && Preference.bool(for: .showBufferingThrobber) else {
       isHidden = true
       return
     }
     let usedStr = FloatingPointByteCountFormatter.string(fromByteCount: player.info.cacheUsed,
                                                          countStyle: .binary)
     let speedStr = FloatingPointByteCountFormatter.string(fromByteCount: player.info.cacheSpeed)
-    if player.info.pausedForCache {
-      let bufferingState = player.info.bufferingState
-      progressLabel.stringValue = String(format:
-        NSLocalizedString("main.buffering_indicator", comment:"Buffering… %d%%"), bufferingState)
-    } else {
-      progressLabel.stringValue = NSLocalizedString("main.seeking_indicator",
-                                                          comment: "Seeking…")
-    }
+    progressLabel.stringValue = String(format:
+      NSLocalizedString("main.buffering_indicator", comment: "Buffering… %d%%"), player.info.bufferingState)
     detailLabel.stringValue = "\(usedStr)B (\(speedStr)B/s)"
     detailLabel.isHidden = false
     isHidden = false

@@ -337,6 +337,7 @@ class MainWindowController: PlayerWindowController {
   private let localObservedPrefKeys: [Preference.Key] = [
     .oscPosition,
     .showChapterPos,
+    .showSeekingThrobber,
     .arrowButtonAction,
     .pinchAction,
     .blackOutMonitor,
@@ -364,6 +365,8 @@ class MainWindowController: PlayerWindowController {
         setupOnScreenController(withPosition: Preference.OSCPosition(rawValue: newValue) ?? .floating)
         liveText.updateOverlayInsets()
       }
+    case PK.showSeekingThrobber.rawValue:
+      updateSeekSpinner()
     case PK.showChapterPos.rawValue:
       if let newValue = change[.newKey] as? Bool {
         playSlider.drawChapters = newValue
@@ -1297,6 +1300,7 @@ class MainWindowController: PlayerWindowController {
       oscBottomMainView.setVisibilityPriority(.detachEarlier, for: oscToolbarView)
     }
 
+    updateSeekSpinner()
     configureQuickTimeOSC(isFloating)
     if let quickSettingsHost { setQuickSettingsHost(quickSettingsHost) }
 
@@ -2283,14 +2287,30 @@ class MainWindowController: PlayerWindowController {
 
   // MARK: - UI: Show / Hide
 
+  func seekStateDidChange() {
+    updateSeekSpinner()
+    bufferIndicatorView.updateNetworkState()
+    if player.info.isSeeking {
+      destroyTimer()
+      showUI()
+    } else {
+      updateTimer()
+    }
+  }
+
+  private func updateSeekSpinner() {
+    (playButton as? PlaybackButton)?.setSeeking(player.info.isSeeking && Preference.bool(for: .showSeekingThrobber))
+  }
+
   @objc func hideUIAndCursor() {
     // don't hide UI when dragging control bar
-    if quickSettingsHost != nil || oscFloatingView.isDragging { return }
+    if player.info.isSeeking || quickSettingsHost != nil || oscFloatingView.isDragging { return }
     hideUI()
     NSCursor.setHiddenUntilMouseMoves(true)
   }
 
   func hideUI(force: Bool = false) {
+    guard force || !player.info.isSeeking else { return }
     if quickSettingsHost != nil {
       guard force else { return }
       PlaybackSettingsWindowController.dismiss(for: player)
@@ -2412,7 +2432,7 @@ class MainWindowController: PlayerWindowController {
   }
 
   private func createTimer() {
-    guard quickSettingsHost == nil else { return }
+    guard quickSettingsHost == nil, !player.info.isSeeking else { return }
     // create new timer
     let timeout = Preference.float(for: .controlBarAutoHideTimeout)
     hideControlTimer = Timer.scheduledTimer(timeInterval: TimeInterval(timeout), target: self, selector: #selector(self.hideUIAndCursor), userInfo: nil, repeats: false)

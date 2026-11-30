@@ -1434,7 +1434,9 @@ class PlayerCore: NSObject {
     let pauseChanged = (previous == .playing || previous == .paused) &&
       (state == .playing || state == .paused) && previous != state
     if pauseChanged { syncUITime() }
+    let seekingChanged = info.isSeeking != transport.isSeeking
     info.updateTransportState(state, seeking: transport.isSeeking)
+    if seekingChanged, mainWindow.loaded { mainWindow.seekStateDidChange() }
     if pauseChanged { handlePlaybackPauseChange(state == .paused) }
   }
 

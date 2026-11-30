@@ -4,17 +4,22 @@ import subprocess, tempfile, os
 subprocess.run(["python3", "other/tests/plugin-output-smoke.py"], check=True)
 viewPrelude='''import Cocoa
 class TranslucentView: NSView {
-  init(padding: (Int, Int)) { super.init(frame:.zero) }
+  enum Placement { case aboveMaterial }
+  func setContentExtendedDynamicRange(_ enabled: Bool, headroom: CGFloat) {}
+  init(padding: (Int, Int), contentPlacement: Placement) { super.init(frame:.zero) }
   required init?(coder: NSCoder) { fatalError() }
   func setContent(_ view: NSView) { addSubview(view) }
 }
+enum OSCExtendedDynamicRange { static func color(_ c: NSColor, headroom: CGFloat) -> NSColor { c } }
 enum Padding { case all(Int) }
 extension NSView {
   func size(width: Int) {}
   func padding(_ value: Padding) {}
 }
 final class PlayerCore {
+  var isWaitingForRemoteMedia = false, isWaitingForPlayback = false
   final class Info {
+    var isRemotePlayback: Bool { isNetworkResource }
     var isNetworkResource=false, pausedForCache=false, isSeeking=false
     var cacheUsed=0, cacheSpeed=0, bufferingState=0
   }
@@ -57,7 +62,7 @@ viewTest='''
   window.player.info.pausedForCache=false
   view.updateNetworkState(); precondition(view.isHidden)
   window.player.info.isSeeking=true
-  view.updateNetworkState(); precondition(!view.isHidden)
+  view.updateNetworkState(); precondition(view.isHidden)
   print("PASS: production spinner hide/show lifecycle, local/network opening, buffering and seeking")
  }
 }
