@@ -16,21 +16,29 @@ struct PlaybackSettingsSmoke {
     precondition(!NSScreen.screens.isEmpty,
                  "Run this native panel fixture with WindowServer access; restoration checks require a display")
     NSApp.appearance = NSAppearance(named: darkRender ? .darkAqua : .aqua)
-    for name in ["drop.fill", "chart.xyaxis.line"] {
+    for name in ["drop.fill", "chart.xyaxis.line", "sun.max.fill"] {
       for headroom: CGFloat in [1, 4] {
-        let renderer = ImageRenderer(content: AdjustmentGlyph(symbol: name, headroom: headroom)
-          .font(.system(size: 12)).frame(width: 24, height: 24)
-          .environment(\.colorScheme, darkRender ? .dark : .light))
+        let badge = name == "sun.max.fill"
+        let content = Group {
+          if badge { PlaybackHDRBadge(enabled: true, headroom: headroom) }
+          else { AdjustmentGlyph(symbol: name, headroom: headroom).font(.system(size: 12)) }
+        }.frame(width: 40, height: 40).environment(\.colorScheme, darkRender ? .dark : .light)
+        let renderer = ImageRenderer(content: content)
         renderer.allowedDynamicRange = .high
         renderer.colorMode = .extendedLinear
-        var rgba = [Float](repeating: 0, count: 48 * 48 * 4)
+        var rgba = [Float](repeating: 0, count: 80 * 80 * 4)
         rgba.withUnsafeMutableBytes { pixels in
-          let context = CGContext(data: pixels.baseAddress, width: 48, height: 48, bitsPerComponent: 32,
-            bytesPerRow: 48 * 16, space: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!,
+          let context = CGContext(data: pixels.baseAddress, width: 80, height: 80, bitsPerComponent: 32,
+            bytesPerRow: 80 * 16, space: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!,
             bitmapInfo: CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder32Little.rawValue |
               CGImageAlphaInfo.premultipliedLast.rawValue)!
           context.scaleBy(x: 2, y: 2)
           renderer.render(rasterizationScale: 2) { _, draw in draw(context) }
+        }
+        if badge {
+          let core = 4 * (40 * 80 + 40)
+          precondition(rgba[core + 3] > 0.99 && rgba[core..<core + 3].allSatisfy { abs($0) < 0.01 },
+                       "The filled sun must render opaque black inside the HDR-white circle")
         }
         let peak = stride(from: 0, to: rgba.count, by: 4).map { rgba[$0] }.max()!
         precondition(abs(peak - Float(headroom)) < 0.05, "Wrong HDR brightness for \(name): \(peak)")

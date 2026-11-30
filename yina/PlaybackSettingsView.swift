@@ -475,6 +475,26 @@ struct PlaybackSettingsView: View {
 
 
 /// The same card layout is used by every embedded OSC location.
+struct PlaybackHDRBadge: View {
+  let enabled: Bool
+  let headroom: CGFloat
+
+  var body: some View {
+    ZStack {
+      Circle().fill(enabled
+                    ? Color(nsColor: NSColor(red: 1, green: 1, blue: 1, alpha: 1, linearExposure: max(1, headroom)))
+                    : Color.white.opacity(0.3))
+      Image(systemName: enabled ? "sun.max.fill" : "sun.max")
+        .symbolRenderingMode(.monochrome)
+        .font(.system(size: 18, weight: .semibold))
+        .foregroundStyle(Color.black)
+    }
+    .frame(width: 40, height: 40)
+    .allowedDynamicRange(.high)
+    .accessibilityHidden(true)
+  }
+}
+
 struct AdjustmentGlyph: View {
   let symbol: String
   let headroom: CGFloat
@@ -686,14 +706,7 @@ struct PlaybackSettingsCards: View {
           trackCard("Subtitle", kind: .subtitles, tracks: model.snapshot.subtitleTracks, selected: model.snapshot.subtitleID)
           bubble(Button { model.perform(.toggleHDR) } label: {
             HStack(spacing: 8) {
-              Image(systemName: model.snapshot.hdrEnabled ? "sun.max.fill" : "sun.max")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(model.snapshot.hdrEnabled ? Color.cyan : Color.white)
-                .frame(width: 40, height: 40)
-                .background(model.snapshot.hdrEnabled
-                            ? Color(nsColor: NSColor(red: 1, green: 1, blue: 1, alpha: 1,
-                                                     linearExposure: displayHeadroom()))
-                            : Color.white.opacity(0.3), in: Circle())
+              PlaybackHDRBadge(enabled: model.snapshot.hdrEnabled, headroom: displayHeadroom())
               VStack(alignment: .leading, spacing: 1) { Text("HDR"); Text(!model.snapshot.hdrAvailable ? "Unavailable" : (model.snapshot.hdrEnabled ? "On" : "Off")).foregroundStyle(foreground) }
               Spacer(minLength: 0)
             }.padding(12).frame(width: cardWidth, height: 66).contentShape(Rectangle())
