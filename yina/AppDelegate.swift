@@ -35,6 +35,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
    Mainly used to distinguish normal launches from others triggered by drag-and-dropping files.
    */
   var openFileCalled = false
+  private var resumeOnLaunch = false
   var shouldIgnoreOpenFile = false
   /** Cached URL when launching from URL scheme. */
   var pendingURL: String?
@@ -216,6 +217,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
   // MARK: - App Delegate
 
   func applicationWillFinishLaunching(_ notification: Notification) {
+    resumeOnLaunch = NSEvent.modifierFlags.contains(.command)
     // Must setup preferences before logging so log level is set correctly.
     IdentityMigration.shared.migrateLegacyIdentityIfNeeded()
     registerUserDefaultValues()
@@ -478,14 +480,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
   @objc
   func checkForShowingInitialWindow() {
     if !openFileCalled {
-      showWelcomeWindow()
+      showWelcomeWindow(resumingLatest: resumeOnLaunch)
     }
   }
 
   func applicationDidBecomeActive(_ notification: Notification) {
   }
 
-  private func showWelcomeWindow(checkingForUpdatedData: Bool = false) {
+  private func showWelcomeWindow(checkingForUpdatedData: Bool = false, resumingLatest: Bool = false) {
+    if resumingLatest, !AppEnvironment.isCleanStart, let latest = HistoryController.shared.history.first {
+      PlayerCore.activeOrNew.openURL(latest.url)
+      return
+    }
     let actionRawValue = Preference.integer(for: .actionAfterLaunch)
     let action: Preference.ActionAfterLaunch = Preference.ActionAfterLaunch(rawValue: actionRawValue) ?? .welcomeWindow
     switch action {
@@ -806,7 +812,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     guard !isTerminating else { return false }
     guard !flag else { return true }
     Logger.log("Handle reopen")
-    showWelcomeWindow(checkingForUpdatedData: true)
+    showWelcomeWindow(checkingForUpdatedData: true, resumingLatest: NSEvent.modifierFlags.contains(.command))
     return true
   }
 
