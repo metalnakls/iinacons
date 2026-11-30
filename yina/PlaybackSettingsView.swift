@@ -475,11 +475,52 @@ struct PlaybackSettingsView: View {
 
 
 /// The same card layout is used by every embedded OSC location.
+struct TrackMarquee: View {
+  let title: String
+  let hovered: Bool
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var hoveredAt: Date?
+  @State private var textWidth: CGFloat = 0
+
+  static func offset(elapsed: TimeInterval, width: CGFloat, gap: CGFloat) -> CGFloat {
+    let cycle = width + gap
+    guard cycle > 0 else { return 0 }
+    return -CGFloat(max(0, elapsed - 0.2) / 0.03).truncatingRemainder(dividingBy: cycle)
+  }
+
+  var body: some View {
+    GeometryReader { viewport in
+      ZStack(alignment: .leading) {
+        Text(title).fixedSize().hidden()
+          .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { textWidth = $0 }
+        if let hoveredAt, textWidth > viewport.size.width, !reduceMotion {
+          TimelineView(.animation(minimumInterval: 0.03)) { tick in
+            HStack(spacing: 8) { Text(title); Text(title) }
+              .fixedSize()
+              .offset(x: Self.offset(elapsed: tick.date.timeIntervalSince(hoveredAt), width: textWidth, gap: 8))
+          }
+        } else {
+          Text(title).lineLimit(1).frame(width: viewport.size.width, alignment: .leading)
+        }
+      }
+      .frame(width: viewport.size.width, height: viewport.size.height, alignment: .leading)
+      .clipped()
+    }
+    .contentShape(Rectangle())
+    .onChange(of: hovered, initial: true) { _, inside in hoveredAt = inside ? Date() : nil }
+    .help(title)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(title)
+  }
+}
+
 struct PlaybackSettingsCards: View {
   @ObservedObject var model: PlaybackSettingsModel
   var displayHeadroom: () -> CGFloat = { 1 }
   private var foreground: Color { Color(nsColor: NSColor(red: 1, green: 1, blue: 1, alpha: 1, linearExposure: displayHeadroom())) }
   let isPlaying: () -> Bool
+  @State private var hoveredTrack: PlaybackSettingsTrackKind?
+  @State private var hoveredID: Int?
   @State private var cropOpen = false
   @State private var equalizerDragStart: [Int: Double] = [:]
   private let cardWidth: CGFloat = 198.8
@@ -499,13 +540,17 @@ struct PlaybackSettingsCards: View {
               Button { model.perform(.track(kind, track.id)) } label: {
                 HStack(spacing: 8) {
                   if !track.locale.isEmpty { Text(track.locale).lineLimit(1).frame(width: 30, alignment: .leading) }
-                  Text(track.title).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                  TrackMarquee(title: track.title, hovered: hoveredTrack == kind && hoveredID == track.id).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 8).frame(height: 24)
                     .background(track.id == selected ? Color.white.opacity(0.25) : .clear,
                                 in: RoundedRectangle(cornerRadius: 6))
                 }.contentShape(Rectangle())
               }
               .buttonStyle(.plain)
+              .onHover { inside in
+                if inside { hoveredTrack = kind; hoveredID = track.id }
+                else if hoveredTrack == kind && hoveredID == track.id { hoveredID = nil }
+              }
               .disabled(kind == .subtitles && track.id == model.snapshot.secondarySubtitleID)
               .accessibilityAddTraits(track.id == selected ? .isSelected : [])
               .visualEffect { effect, geometry in
