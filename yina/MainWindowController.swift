@@ -1164,46 +1164,30 @@ class MainWindowController: PlayerWindowController {
     }
   }
 
-  private(set) var quickSettingsHost: NSView?
-  private var quickSettingsConstraints: [NSLayoutConstraint] = []
+  private let settingsExpansion = OSCSettingsExpansion()
+  var quickSettingsHost: NSView? { settingsExpansion.host }
 
-  func setQuickSettingsHost(_ host: NSView?) {
-    NSLayoutConstraint.deactivate(quickSettingsConstraints)
-    quickSettingsConstraints.removeAll()
-    quickSettingsHost?.removeFromSuperview()
-    quickSettingsHost = host
-    let expandedFloating = host != nil && oscPosition == .floating
-    oscFloatingView.preferredWidthConstraint.constant = expandedFloating
-      ? PlaybackSettingsPanel.preferredContentSize.width : OSCFloatingView.preferredWidth
-    if let host {
-      host.translatesAutoresizingMaskIntoConstraints = false
-      let stack: NSStackView
-      switch oscPosition {
-      case .floating: stack = oscFloatingView.settingsStack
-      case .bottom: stack = oscBottomView.settingsStack
-      case .top: stack = titleBarView.container
-      }
-      stack.insertArrangedSubview(host, at: oscPosition == .top ? stack.arrangedSubviews.count : 0)
-      let height = host.heightAnchor.constraint(equalTo: videoViewContainer.heightAnchor, multiplier: 0.5)
-      height.priority = .dragThatCannotResizeWindow
-      quickSettingsConstraints = [host.widthAnchor.constraint(equalTo: stack.widthAnchor), height,
-                                  host.heightAnchor.constraint(lessThanOrEqualToConstant: PlaybackSettingsPanel.minimumContentSize.height)]
-      NSLayoutConstraint.activate(quickSettingsConstraints)
-      destroyTimer()
-      showUI()
-    } else {
-      updateTimer()
+  func setQuickSettingsHost(_ host: NSView?, animated: Bool = true) {
+    let stack: NSStackView
+    switch oscPosition {
+    case .floating: stack = oscFloatingView.settingsStack
+    case .bottom: stack = oscBottomView.settingsStack
+    case .top: stack = titleBarView.container
     }
-    NSAnimationContext.runAnimationGroup { context in
-      context.duration = AccessibilityPreferences.motionReductionEnabled ? 0 :
-        AccessibilityPreferences.adjustedDuration(NSAnimationContext.current.duration)
-      context.allowsImplicitAnimation = context.duration > 0
+    let effect: PlaybackControlStyle.Visibility = host == nil ? .disappearing : .appearing
+    let duration = animated && !AccessibilityPreferences.motionReductionEnabled ? effect.duration : 0
+    settingsExpansion.setHost(host, in: stack, atEnd: oscPosition == .top, viewport: videoViewContainer,
+                              maximumHeight: PlaybackSettingsPanel.minimumContentSize.height, duration: duration) { expanded in
+      oscFloatingView.preferredWidthConstraint.constant = expanded && oscPosition == .floating
+        ? PlaybackSettingsPanel.preferredContentSize.width : OSCFloatingView.preferredWidth
+    } layoutOSC: {
       window?.contentView?.layoutSubtreeIfNeeded()
       if oscPosition == .floating {
         oscFloatingView.initPosition()
         window?.contentView?.layoutSubtreeIfNeeded()
       }
     }
+    if host != nil { destroyTimer(); showUI() } else { updateTimer() }
   }
 
   private func setupOnScreenController(withPosition newPosition: Preference.OSCPosition, forced: Bool = false) {
@@ -1282,7 +1266,7 @@ class MainWindowController: PlayerWindowController {
     }
 
     configureQuickTimeOSC(isFloating)
-    if let quickSettingsHost { setQuickSettingsHost(quickSettingsHost) }
+    if let quickSettingsHost { setQuickSettingsHost(quickSettingsHost, animated: false) }
 
     fadeableViews.update()
     showUI()
