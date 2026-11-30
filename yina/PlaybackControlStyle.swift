@@ -4,6 +4,20 @@ import AppKit
 enum PlaybackControlStyle {
   static let clearGlass = NSGlassEffectView.Style.clear
 
+  enum Timeline {
+    // Existing docked track and A–B marker metrics.
+    static let compactBarRadius: CGFloat = 1.5
+    static let compactRemaining = NSColor(white: 0.3, alpha: 0.5)
+    static let compactLoopSize = NSSize(width: 3, height: 15)
+    static let compactLoopRadius: CGFloat = 1
+
+    static func playedColor(base: NSColor, headroom: CGFloat) -> NSColor {
+      guard headroom > 1 else { return base }
+      let exposure = OSCExtendedDynamicRange.luminance(intensity: 0.45, headroom: headroom)
+      return NSColor(red: 1, green: 1, blue: 1, alpha: 1, linearExposure: exposure)
+    }
+  }
+
   enum Visibility {
     case appearing, disappearing
 

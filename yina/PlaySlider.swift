@@ -20,18 +20,13 @@ private final class SliderChapterMarks: NSView {
           let controller = slider.window?.windowController as? PlayerWindowController,
           let duration = controller.player.info.videoDuration?.second, duration > 0 else { return }
     let bar = slider.sliderCell.barRect(flipped: slider.isFlipped)
-    let knob = slider.sliderCell.knobRect(flipped: slider.isFlipped)
-    let travel = max(0, bar.width - knob.width)
     OSCExtendedDynamicRange.color(.systemGray, headroom: slider.extendedDynamicRangeHeadroom).setFill()
     for chapter in controller.player.info.chapters.dropFirst() {
       let fraction = chapter.time.second / duration
       guard fraction > 0, fraction < 1 else { continue }
-      let x = bar.minX + knob.width / 2 + CGFloat(fraction) * travel
+      let x = bar.minX + CGFloat(fraction) * bar.width
       let mark = NSRect(x: round(x) - 0.5, y: bar.minY, width: 1, height: bar.height)
-      // Never paint over the native thumb (including its expanded tracking appearance).
-      if !mark.intersects(knob.insetBy(dx: -4, dy: -4)) {
-        NSBezierPath(rect: mark).fill()
-      }
+      NSBezierPath(rect: mark).fill()
     }
   }
 }
@@ -71,39 +66,46 @@ extension NSSlider {
   }
 }
 
-/// A custom [slider](https://developer.apple.com/design/human-interface-guidelines/macos/selectors/sliders/)
-/// for the onscreen controller.
-///
-/// This slider adds two thumbs (referred to as knobs in code) to the progress bar slider to show the A and B loop points of the
-/// [mpv](https://mpv.io/manual/stable/) A-B loop feature and allow the loop points to be adjusted. When the feature is
-/// disabled the additional thumbs are hidden.
-/// - Note: Floating OSCs use an unmodified system cell; chapter markers are a noninteractive overlay.
+/// The only playback thumb. AppKit sends all input to the underlying NSSlider.
+private final class ScrubbingThumb: NSGlassEffectView {
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// Native seek slider with chapter marks and independent A–B loop handles.
 final class PlaySlider: NSSlider {
+  private enum Placement { case floating, docked, miniPlayer }
+  private enum Tracking { case idle, pressed, dragging }
+  private var placement = Placement.miniPlayer
+  private var tracking = Tracking.idle
+  private weak var scrubbingPlayer: PlayerCore?
+  var isTrackingPlaybackThumb: Bool { tracking != .idle }
 
-  private(set) var usesSystemAppearance = false
   private var originalTrackFillColor: NSColor?
-  private var legacyCell: PlaySliderCell!
-  private var floatingCell: NSSliderCell!
   private var chapterMarks: SliderChapterMarks!
-  private(set) var isDraggingPlaybackThumb = false
-
-  /// Knob representing the A loop point for the mpv A-B loop feature.
+  private let scrubbingThumb = ScrubbingThumb()
   var abLoopA: PlaySliderLoopKnob { abLoopAKnob }
-
-  /// Knob representing the B loop point for the mpv A-B loop feature.
   var abLoopB: PlaySliderLoopKnob { abLoopBKnob }
 
-  var sliderCell: NSSliderCell { cell as! NSSliderCell }
-  var sliderKnobWidth: CGFloat { usesSystemAppearance ? floatingCell.knobRect(flipped: isFlipped).width : legacyCell.knobWidth }
-  var sliderKnobHeight: CGFloat { usesSystemAppearance ? floatingCell.knobRect(flipped: isFlipped).height : legacyCell.knobHeight }
-  var sliderKnobRadius: CGFloat { usesSystemAppearance ? sliderKnobHeight / 2 : legacyCell.knobRadius }
+  var sliderCell: PlaySliderCell { cell as! PlaySliderCell }
+  var loopKnobSize: NSSize {
+    placement == .floating ? sliderCell.knobRect(flipped: isFlipped).size : PlaybackControlStyle.Timeline.compactLoopSize
+  }
+  var loopKnobRadius: CGFloat {
+    placement == .floating ? loopKnobSize.height / 2 : PlaybackControlStyle.Timeline.compactLoopRadius
+  }
 
-  var drawChapters: Bool {
-    get { legacyCell.drawChapters }
-    set {
-      legacyCell.drawChapters = newValue
-      needsDisplay = true
+  var drawChapters = Preference.bool(for: .showChapterPos) {
+    didSet { chapterMarks?.needsDisplay = true }
+  }
+
+  var playedColor: NSColor {
+    let base: NSColor
+    switch placement {
+    case .floating: base = .white
+    case .docked: base = .mainSliderBarLeft
+    case .miniPlayer: base = originalTrackFillColor ?? .controlAccentColor
     }
+    return PlaybackControlStyle.Timeline.playedColor(base: base, headroom: extendedDynamicRangeHeadroom)
   }
 
   /// Range of values the slider is configured to return.
@@ -112,14 +114,8 @@ final class PlaySlider: NSSlider {
   /// Span of the range of values the slider is configured to return.
   var span: Double { maxValue - minValue }
 
-  var extendedDynamicRangeHeadroom: CGFloat {
-    get { legacyCell.extendedDynamicRangeHeadroom }
-    set {
-      legacyCell.extendedDynamicRangeHeadroom = newValue
-      needsDisplay = true
-      abLoopA.needsDisplay = true
-      abLoopB.needsDisplay = true
-    }
+  var extendedDynamicRangeHeadroom: CGFloat = 1 {
+    didSet { if oldValue != extendedDynamicRangeHeadroom { updatePalette() } }
   }
 
   // MARK:- Private Properties
@@ -132,66 +128,69 @@ final class PlaySlider: NSSlider {
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
-    initializeCells()
     originalTrackFillColor = trackFillColor
     commonInit()
   }
 
   required init?(coder: NSCoder) {
     super.init(coder: coder)
-    initializeCells()
     originalTrackFillColor = trackFillColor
     commonInit()
   }
 
-  private func initializeCells() {
-    legacyCell = PlaySliderCell()
-    floatingCell = NSSliderCell()
-    [legacyCell, floatingCell].forEach {
-      $0.refusesFirstResponder = true
-      $0.minValue = 0
-      $0.maxValue = 100
-    }
-  }
-
   private func commonInit() {
-    // Apple increased the height of sliders in Big Sur. Until we have time to restructure the
-    // on screen controller to accommodate a larger slider reduce the size of the slider from
-    // regular to small. This makes the slider match the behavior seen under Catalina. This MUST
-    // be set before creating the loop knobs as it changes the height of knobs which is referenced
-    // during loop knob initialization.
+    // Preserve decoded range, actions and accessibility behavior when installing our track cell.
+    replaceCellPreservingConfiguration(with: PlaySliderCell())
     controlSize = .small
-
+    scrubbingThumb.style = PlaybackControlStyle.clearGlass
+    scrubbingThumb.effectIsInteractive = true
+    scrubbingThumb.setAccessibilityElement(false)
     abLoopAKnob = PlaySliderLoopKnob(slider: self, toolTip: "A-B loop A")
     abLoopBKnob = PlaySliderLoopKnob(slider: self, toolTip: "A-B loop B")
     chapterMarks = SliderChapterMarks(frame: bounds)
     chapterMarks.slider = self
     chapterMarks.autoresizingMask = [.width, .height]
     addSubview(chapterMarks, positioned: .below, relativeTo: abLoopAKnob)
+    updatePalette()
 
     addTarget(self, action: #selector(trackingBegan), for: .trackingBegan)
+    addTarget(self, action: #selector(trackingMoved), for: [.trackingInside, .trackingOutside])
+    addTarget(self, action: #selector(updateThumbGeometry), for: .valueChanged)
     addTarget(self, action: #selector(trackingEnded),
               for: [.trackingEndedInside, .trackingEndedOutside, .trackingCancelled])
   }
 
   func setQuickTimeStyle(_ enabled: Bool) {
-    let desiredCell: NSSliderCell = enabled ? floatingCell : legacyCell
-    guard usesSystemAppearance != enabled || cell !== desiredCell else { return }
-    if cell !== desiredCell {
-      replaceCellPreservingConfiguration(with: desiredCell)
-    }
-    usesSystemAppearance = enabled
+    let next: Placement = enabled ? .floating : .docked
+    guard next != placement else { return }
+    placement = next
+    sliderCell.compactTrack = !enabled
     controlSize = enabled ? .regular : .small
-    trackFillColor = enabled ? .white : originalTrackFillColor
-    tintProminence = .automatic
     abLoopA.updateGeometry()
     abLoopB.updateGeometry()
+    updatePalette()
+    needsLayout = true
+  }
+
+  private func updatePalette() {
+    let color = playedColor
+    trackFillColor = color
+    scrubbingThumb.tintColor = color
     needsDisplay = true
   }
 
-  // MARK: - Drawing
+  override func layout() {
+    super.layout()
+    updateThumbGeometry()
+  }
 
-  // Leave NSSlider.draw untouched so AppKit owns the complete interactive appearance.
+  @objc private func updateThumbGeometry() {
+    guard tracking == .dragging else { return }
+    let knob = sliderCell.knobRect(flipped: isFlipped)
+    scrubbingThumb.frame = knob
+    scrubbingThumb.cornerRadius = min(knob.width, knob.height) / 2
+  }
+
   override var needsDisplay: Bool {
     get { super.needsDisplay }
     set {
@@ -215,22 +214,37 @@ final class PlaySlider: NSSlider {
 
   // MARK: - Mouse / Trackpad events
 
-  /// Track the control lifecycle, not the duration of a mouseDown call. AppKit can track
-  /// asynchronously; returning from mouseDown does not mean the user has released the thumb.
-  @objc private func trackingBegan() {
-    guard !isDraggingPlaybackThumb else { return }
-    isDraggingPlaybackThumb = true
-    let player = playerCore
+  /// Control events and cell tracking share one hold, including cancellation and window teardown.
+  @objc func trackingBegan() {
+    guard tracking == .idle, let player = (window?.windowController as? PlayerWindowController)?.player else { return }
+    tracking = .pressed
+    scrubbingPlayer = player
     player.mainWindow.liveText.clearAnalysis()
     player.setScrubbing(.slider, active: true)
     player.mainWindow.thumbnailPeekView.isHidden = true
   }
 
-  @objc private func trackingEnded() {
-    guard isDraggingPlaybackThumb else { return }
-    isDraggingPlaybackThumb = false
-    playerCore.setScrubbing(.slider, active: false)
+  @objc func trackingMoved() {
+    guard tracking != .idle else { return }
+    tracking = .dragging
+    updateThumbGeometry()
+    if scrubbingThumb.superview == nil {
+      addSubview(scrubbingThumb, positioned: .below, relativeTo: abLoopAKnob)
+    }
+  }
+
+  @objc func trackingEnded() {
+    guard tracking != .idle else { return }
+    tracking = .idle
+    scrubbingThumb.removeFromSuperview()
+    scrubbingPlayer?.setScrubbing(.slider, active: false)
+    scrubbingPlayer = nil
     chapterMarks.needsDisplay = true
+  }
+
+  override func viewWillMove(toWindow newWindow: NSWindow?) {
+    if window != nil, newWindow !== window { trackingEnded() }
+    super.viewWillMove(toWindow: newWindow)
   }
 
   /// The user is scrolling while the cursor is within the slider.
@@ -245,7 +259,4 @@ final class PlaySlider: NSSlider {
     (window?.windowController as? PlayerWindowController)?.scrollWheel(with: event)
   }
 
-  private var playerCore: PlayerCore {
-    (window!.windowController as! PlayerWindowController).player
-  }
 }

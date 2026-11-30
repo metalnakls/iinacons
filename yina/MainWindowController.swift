@@ -1149,10 +1149,6 @@ class MainWindowController: PlayerWindowController {
       $0?.textColor = secondaryColor
     }
     playSlider.extendedDynamicRangeHeadroom = enabled ? headroom : 1
-    if oscPosition == .floating {
-      // Match the docked played track: retain HDR, below the foreground icons.
-      playSlider.trackFillColor = .hdrWhite(intensity: 0.45, headroom: headroom)
-    }
     (volumeSlider as? VolumeSlider)?.extendedDynamicRangeHeadroom = enabled ? headroom : 1
   }
 

@@ -1,150 +1,43 @@
-//
-//  PlaySliderCell.swift
-//  yina
-//
-//  Created by lhc on 25/7/16.
-//  Copyright © 2016 lhc. All rights reserved.
-//
+import AppKit
 
-import Cocoa
+/// AppKit owns tracking, accessibility and knob geometry. PlaySlider presents the glass thumb.
+final class PlaySliderCell: NSSliderCell {
+  var compactTrack = false
 
-class PlaySliderCell: NSSliderCell {
-  unowned var _playerCore: PlayerCore!
-  var playerCore: PlayerCore {
-    if let player = _playerCore { return player }
-
-    let windowController = self.controlView!.window!.windowController
-    let player = (windowController as! PlayerWindowController).player
-    _playerCore = player
-    return player
+  override func startTracking(at startPoint: NSPoint, in controlView: NSView) -> Bool {
+    let started = super.startTracking(at: startPoint, in: controlView)
+    if started { (controlView as? PlaySlider)?.trackingBegan() }
+    return started
   }
 
-  override var knobThickness: CGFloat {
-    return knobWidth
+  override func continueTracking(last lastPoint: NSPoint, current currentPoint: NSPoint, in controlView: NSView) -> Bool {
+    let ongoing = super.continueTracking(last: lastPoint, current: currentPoint, in: controlView)
+    if ongoing, currentPoint != lastPoint { (controlView as? PlaySlider)?.trackingMoved() }
+    return ongoing
   }
 
-  let knobWidth: CGFloat = 3
-  let knobHeight: CGFloat = 15
-  let knobRadius: CGFloat = 1
-  let barRadius: CGFloat = 1.5
-
-  var extendedDynamicRangeHeadroom: CGFloat = 1
-
-  private var usesExtendedDynamicRange: Bool { extendedDynamicRangeHeadroom > 1 }
-
-  private var knobColor: NSColor {
-    usesExtendedDynamicRange ? .hdrWhite(intensity: 0.96, headroom: extendedDynamicRangeHeadroom) : .mainSliderKnob
-  }
-  private var knobActiveColor: NSColor {
-    usesExtendedDynamicRange ? .hdrWhite(headroom: extendedDynamicRangeHeadroom) : .mainSliderKnobActive
-  }
-  private var barColorLeft: NSColor {
-    usesExtendedDynamicRange ? .hdrWhite(intensity: 0.45, headroom: extendedDynamicRangeHeadroom) : .mainSliderBarLeft
-  }
-  private var barColorRight: NSColor {
-    NSColor(white: 0.3, alpha: 0.5)
+  override func stopTracking(last lastPoint: NSPoint, current stopPoint: NSPoint, in controlView: NSView, mouseIsUp: Bool) {
+    super.stopTracking(last: lastPoint, current: stopPoint, in: controlView, mouseIsUp: mouseIsUp)
+    (controlView as? PlaySlider)?.trackingEnded()
   }
 
-  var drawChapters = Preference.bool(for: .showChapterPos)
-
-  override func awakeFromNib() {
-    minValue = 0
-    maxValue = 100
-  }
-
-  // MARK:- Displaying the Cell
-
-  override func drawKnob(_ knobRect: NSRect) {
-    let isLightTheme = !controlView!.window!.effectiveAppearance.isDark
-    if isLightTheme {
-      drawKnobWithShadow(knobRect: knobRect)
-    } else {
-      drawKnobOnly(knobRect: knobRect)
-    }
-  }
-
-  @discardableResult
-  private func drawKnobOnly(knobRect: NSRect) -> NSBezierPath {
-    // Round the X position for cleaner drawing
-    let rect = NSMakeRect(round(knobRect.origin.x),
-                          knobRect.origin.y + 0.5 * (knobRect.height - knobHeight),
-                          knobRect.width,
-                          knobHeight)
-
-    let path = NSBezierPath(roundedRect: rect, xRadius: knobRadius, yRadius: knobRadius)
-    (isHighlighted ? knobActiveColor : knobColor).setFill()
-    path.fill()
-    return path
-  }
-
-  private func drawKnobWithShadow(knobRect: NSRect) {
-    NSGraphicsContext.saveGraphicsState()
-
-    let shadow = NSShadow()
-    shadow.shadowBlurRadius = 1
-    shadow.shadowOffset = NSSize(width: 0, height: -0.5)
-    shadow.set()
-
-    let path = drawKnobOnly(knobRect: knobRect)
-
-    /// According to Apple's docs for `NSShadow`: `The default shadow color is black with an alpha of 1/3`
-    if let shadowColor = shadow.shadowColor {
-      path.lineWidth = 0.4
-      shadowColor.setStroke()
-      path.stroke()
-    }
-    NSGraphicsContext.restoreGraphicsState()
-  }
-
-  override func knobRect(flipped: Bool) -> NSRect {
-    let slider = self.controlView as! NSSlider
-    let barRect = barRect(flipped: flipped)
-    let span = slider.maxValue - slider.minValue
-    let percentage = span > 0 ? ((slider.doubleValue - slider.minValue) / span).clamped(to: 0...1) : 0
-    // The usable width of the bar is reduced by the width of the knob.
-    let effectiveBarWidth = barRect.width - knobWidth
-    let pos = barRect.origin.x + CGFloat(percentage) * effectiveBarWidth
-    let rect = super.knobRect(flipped: flipped)
-
-    let height: CGFloat = (barRect.origin.y - rect.origin.y) * 2 + barRect.height
-    return NSMakeRect(pos, rect.origin.y, knobWidth, height)
-  }
+  override func drawKnob(_ knobRect: NSRect) {}
 
   override func drawBar(inside rect: NSRect, flipped: Bool) {
-    /// The position of the knob, rounded for cleaner drawing
-    let knobPos = round(knobRect(flipped: flipped).minX)
-
-    // The played region ends at the playback thumb, never at the download buffer.
-    let progress = (knobRect(flipped: flipped).midX - rect.minX).clamped(to: 0...rect.width)
-
-    NSGraphicsContext.saveGraphicsState()
-    let barRect: NSRect = rect
-    let path = NSBezierPath(roundedRect: barRect, xRadius: barRadius, yRadius: barRadius)
-
-    // draw left
-    let pathLeftRect : NSRect = NSMakeRect(barRect.origin.x, barRect.origin.y, progress, barRect.height)
-    let clipL = NSBezierPath(rect: pathLeftRect)
-    clipL.addClip()
-
-    if controlView!.window!.effectiveAppearance.isDark {
-      // Clip 1px around the knob
-      path.append(NSBezierPath(rect: NSRect(x: knobPos - 1, y: barRect.origin.y, width: knobWidth + 2, height: barRect.height)).reversed);
+    guard compactTrack, let slider = controlView as? PlaySlider else {
+      super.drawBar(inside: rect, flipped: flipped)
+      return
     }
-
-    barColorLeft.setFill()
-    path.fill()
-    NSGraphicsContext.restoreGraphicsState()
-
-    // draw right
+    let radius = PlaybackControlStyle.Timeline.compactBarRadius
+    let track = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
     NSGraphicsContext.saveGraphicsState()
-
-    let pathRight = NSMakeRect(barRect.origin.x + progress, barRect.origin.y, barRect.width - progress, barRect.height)
-    let clipR = NSBezierPath(rect: pathRight)
-    clipR.addClip()
-
-    barColorRight.setFill()
-    path.fill()
-    NSGraphicsContext.restoreGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    track.addClip()
+    let fraction = slider.span > 0 ? (slider.doubleValue - slider.minValue) / slider.span : 0
+    let x = rect.minX + rect.width * min(max(fraction, 0), 1)
+    slider.playedColor.setFill()
+    NSRect(x: rect.minX, y: rect.minY, width: x - rect.minX, height: rect.height).fill()
+    PlaybackControlStyle.Timeline.compactRemaining.setFill()
+    NSRect(x: x, y: rect.minY, width: rect.maxX - x, height: rect.height).fill()
   }
-
 }

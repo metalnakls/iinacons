@@ -34,7 +34,7 @@ final class PlaySliderLoopKnob: NSView {
   // MARK:- Private Properties
 
   private var knobHeight: CGFloat {
-    round(slider.sliderKnobHeight * PlaySliderLoopKnob.knobHeightAdjustment)
+    round(slider.loopKnobSize.height * PlaySliderLoopKnob.knobHeightAdjustment)
   }
   
   /// Percentage of the height of the primary knob to use for the loop knobs when drawing.
@@ -57,7 +57,7 @@ final class PlaySliderLoopKnob: NSView {
     get {
       let bar = slider.sliderCell.barRect(flipped: isFlipped)
       // The usable width of the bar is reduced by the width of the knob.
-      let effectiveWidth = bar.width - slider.sliderKnobWidth
+      let effectiveWidth = bar.width - slider.loopKnobSize.width
       let percentage = CGFloat(doubleValue / slider.span)
       let calculatedX = constrainX(bar.origin.x + percentage * effectiveWidth)
       setFrameOrigin(NSPoint(x: calculatedX, y: frame.origin.y))
@@ -68,7 +68,7 @@ final class PlaySliderLoopKnob: NSView {
       // Calculate the value selected by the new location.
       let bar = slider.sliderCell.barRect(flipped: isFlipped)
       // The usable width of the bar is reduced by the width of the knob.
-      let effectiveWidth = bar.width - slider.sliderKnobWidth
+      let effectiveWidth = bar.width - slider.loopKnobSize.width
       let percentage = Double((constrainedX - bar.origin.x) / effectiveWidth)
       doubleValue = percentage * slider.span
     }
@@ -90,13 +90,12 @@ final class PlaySliderLoopKnob: NSView {
     isHidden = true
     // Set the size of the frame to match the size of the slider's knob. The frame origin will be
     // adjusted when the knob is unhidden.
-    let rect = slider.sliderCell.knobRect(flipped: isFlipped)
-    setFrameSize(NSSize(width: rect.width, height: rect.height))
+    setFrameSize(slider.loopKnobSize)
     slider.addSubview(self)
   }
 
   func updateGeometry() {
-    setFrameSize(slider.sliderCell.knobRect(flipped: isFlipped).size)
+    setFrameSize(slider.loopKnobSize)
     needsDisplay = true
   }
 
@@ -108,15 +107,15 @@ final class PlaySliderLoopKnob: NSView {
   private func constrainX(_ x: CGFloat) -> CGFloat {
     let bar = slider.sliderCell.barRect(flipped: isFlipped)
     // The coordinate must be short of the end of the bar to keep the knob within the bar.
-    let maxX = bar.maxX - slider.sliderKnobWidth
+    let maxX = bar.maxX - slider.loopKnobSize.width
     return x.clamped(to: bar.minX...maxX)
   }
 
   // MARK:- Drawing
 
   private func knobColor() -> NSColor {
-    guard let legacyCell = slider.cell as? PlaySliderCell else { return .mainSliderLoopKnob }
-    let headroom = legacyCell.extendedDynamicRangeHeadroom
+    guard slider.sliderCell.compactTrack else { return .mainSliderLoopKnob }
+    let headroom = slider.extendedDynamicRangeHeadroom
     return headroom > 1 ? .hdrWhite(intensity: 0.7, headroom: headroom) : .mainSliderLoopKnob
   }
 
@@ -132,9 +131,9 @@ final class PlaySliderLoopKnob: NSView {
     // The frame is taller than the drawn knob. Adjust the y coordinate accordingly.
     let adjustedY = rect.origin.y + (rect.height - knobHeight) / 2
     let drawing: NSRect
-    drawing = NSMakeRect(0, adjustedY, slider.sliderKnobWidth, knobHeight)
-    let path = NSBezierPath(roundedRect: drawing, xRadius: slider.sliderKnobRadius,
-                            yRadius: slider.sliderKnobRadius)
+    drawing = NSMakeRect(0, adjustedY, slider.loopKnobSize.width, knobHeight)
+    let path = NSBezierPath(roundedRect: drawing, xRadius: slider.loopKnobRadius,
+                            yRadius: slider.loopKnobRadius)
     knobColor().setFill()
     path.fill()
   }

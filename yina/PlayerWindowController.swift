@@ -728,7 +728,7 @@ class PlayerWindowController: NSWindowController, NSWindowDelegate {
     }
     let frameRate = player.info.currentTrack(.video)?.demuxFps
     [leftLabel, rightLabel].forEach { $0.updateText(with: duration, given: pos, and: remaining, frameRate: frameRate) }
-    if andProgressBar && !playSlider.isDraggingPlaybackThumb {
+    if andProgressBar && !playSlider.isTrackingPlaybackThumb {
       let percentage = (pos.second / duration.second) * 100
       playSlider.doubleValue = percentage
     }

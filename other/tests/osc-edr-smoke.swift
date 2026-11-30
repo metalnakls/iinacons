@@ -54,8 +54,6 @@ import AppKit
     let marker = NSColor.systemGray
     precondition(OSCExtendedDynamicRange.color(marker, headroom: 1) == marker)
     precondition(OSCExtendedDynamicRange.color(marker, headroom: 3).cgColor.contentHeadroom == 3)
-    precondition(playSlider.contains("floatingCell = NSSliderCell()"))
-    precondition(!playSlider.contains("override func drawKnob"))
 
     let mainWindow = try String(contentsOfFile: "yina/MainWindowController.swift", encoding: .utf8)
     precondition(mainWindow.contains("let enabled = player.info.hdrEnabled"))

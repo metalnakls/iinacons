@@ -9,8 +9,7 @@ and system menus follow the system appearance.
 
 Colors retain their semantic hue, alpha and light/dark appearance; HDR exposure
 is applied to those colors rather than substituting different whites for every
-control. Watched progress stays white. Native button tracking and slider-thumb
-geometry are unchanged. Sidebar cells retain their original colors when reused
+control. Watched progress stays white. AppKit supplies the slider’s hit area and thumb geometry. Sidebar cells retain their original colors when reused
 or when HDR is disabled. Material rebuilds retain the current dynamic range.
 
 Implementation uses Apple's [NSColor HDR exposure](https://developer.apple.com/documentation/appkit/nscolor),
@@ -26,6 +25,15 @@ corresponding SwiftUI dynamic range to all three states. Run
 The fixture checks floating and docked glyphs in extended-linear pixels and
 in an AppKit bitmap at the window's backing scale. Live glass over video
 requires the macOS compositor. [Apple’s ImageRenderer documentation](https://developer.apple.com/documentation/swiftui/imagerenderer)
+
+## Timeline
+
+The played track and the drag thumb share `PlaySlider.playedColor`, including
+the existing 45% HDR lift. Ordinary playback draws the track and its chapter
+marks. A press starts the scrub hold. Movement attaches one native clear-glass
+thumb tinted from the track, and release or cancellation removes it. The thumb
+passes pointer events to the slider. A–B loop handles keep their own geometry.
+Run `python3 other/tests/timeline-style-smoke.py` to exercise those transitions.
 
 `python3 other/tests/playback-ui-hdr-smoke.py` checks actual AppKit colors in four
 appearances, extended-range values, alpha, SDR restoration, recycled-cell colors,
