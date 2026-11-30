@@ -644,45 +644,58 @@ struct PlaybackSettingsCards: View {
     }.frame(width: cardWidth, height: 70).frame(width: cardWidth, height: 138))
   }
 
+  private var cards: some View {
+    VStack(spacing: 8) {
+      subtitlePreview
+      timing
+      HStack(alignment: .top, spacing: 8) {
+        VStack(spacing: 6) {
+          trackCard("Subtitle", kind: .subtitles, tracks: model.snapshot.subtitleTracks, selected: model.snapshot.subtitleID)
+          bubble(Button { model.perform(.toggleHDR) } label: {
+            HStack(spacing: 8) {
+              Image(systemName: model.snapshot.hdrEnabled ? "sun.max.fill" : "sun.max")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(model.snapshot.hdrEnabled ? Color.cyan : Color.gray)
+                .frame(width: 40, height: 40)
+                .background(model.snapshot.hdrEnabled
+                            ? Color(nsColor: NSColor(red: 1, green: 1, blue: 1, alpha: 1,
+                                                     linearExposure: model.snapshot.hdrHeadroom))
+                            : Color.white.opacity(0.3), in: Circle())
+                .overlay(Circle().strokeBorder(.white, lineWidth: 1))
+              VStack(alignment: .leading, spacing: 1) { Text("HDR"); Text(!model.snapshot.hdrAvailable ? "Unavailable" : (model.snapshot.hdrEnabled ? "On" : "Off")).foregroundStyle(.secondary) }
+              Spacer(minLength: 0)
+            }.padding(12).frame(width: cardWidth, height: 66).contentShape(Rectangle())
+          }.buttonStyle(.plain).disabled(!model.snapshot.hdrAvailable))
+        }
+        VStack(spacing: 6) {
+          trackCard("Audio", kind: .audio, tracks: model.snapshot.audioTracks, selected: model.snapshot.audioID)
+          trackCard("Video", kind: .video, tracks: model.snapshot.videoTracks, selected: model.snapshot.videoID, height: 69)
+        }
+      }
+      HStack(alignment: .top, spacing: 8) {
+        VStack(spacing: 6) { equalizer; neutralSlider("Saturation", symbol: "drop.fill", index: 2) }
+        VStack(spacing: 6) {
+          neutralSlider("Brightness", symbol: "sun.max", index: 0)
+          neutralSlider("Contrast", symbol: "circle.lefthalf.filled", index: 1)
+          neutralSlider("Gamma", symbol: "chart.xyaxis.line", index: 3)
+        }
+      }
+    }.font(.system(size: 12)).foregroundStyle(.white).padding(.vertical, 8)
+  }
+
+  @State private var cardSize: CGSize = .zero
+
   var body: some View {
-    ScrollView {
-      VStack(spacing: 8) {
-        subtitlePreview
-        timing
-        HStack(alignment: .top, spacing: 8) {
-          VStack(spacing: 6) {
-            trackCard("Subtitle", kind: .subtitles, tracks: model.snapshot.subtitleTracks, selected: model.snapshot.subtitleID)
-            bubble(Button { model.perform(.toggleHDR) } label: {
-              HStack(spacing: 8) {
-                Image(systemName: model.snapshot.hdrEnabled ? "sun.max.fill" : "sun.max")
-                  .font(.system(size: 18, weight: .semibold))
-                  .foregroundStyle(model.snapshot.hdrEnabled ? Color.cyan : Color.gray)
-                  .frame(width: 40, height: 40)
-                  .background(model.snapshot.hdrEnabled
-                              ? Color(nsColor: NSColor(red: 1, green: 1, blue: 1, alpha: 1,
-                                                       linearExposure: model.snapshot.hdrHeadroom))
-                              : Color.white.opacity(0.3), in: Circle())
-                  .overlay(Circle().strokeBorder(.white, lineWidth: 1))
-                VStack(alignment: .leading, spacing: 1) { Text("HDR"); Text(!model.snapshot.hdrAvailable ? "Unavailable" : (model.snapshot.hdrEnabled ? "On" : "Off")).foregroundStyle(.secondary) }
-                Spacer(minLength: 0)
-              }.padding(12).frame(width: cardWidth, height: 66).contentShape(Rectangle())
-            }.buttonStyle(.plain).disabled(!model.snapshot.hdrAvailable))
-          }
-          VStack(spacing: 6) {
-            trackCard("Audio", kind: .audio, tracks: model.snapshot.audioTracks, selected: model.snapshot.audioID)
-            trackCard("Video", kind: .video, tracks: model.snapshot.videoTracks, selected: model.snapshot.videoID, height: 69)
-          }
-        }
-        HStack(alignment: .top, spacing: 8) {
-          VStack(spacing: 6) { equalizer; neutralSlider("Saturation", symbol: "drop.fill", index: 2) }
-          VStack(spacing: 6) {
-            neutralSlider("Brightness", symbol: "sun.max", index: 0)
-            neutralSlider("Contrast", symbol: "circle.lefthalf.filled", index: 1)
-            neutralSlider("Gamma", symbol: "chart.xyaxis.line", index: 3)
-          }
-        }
-      }.font(.system(size: 12)).foregroundStyle(.white).frame(maxWidth: .infinity).padding(.vertical, 8)
-    }.scrollIndicators(.automatic)
+    GeometryReader { viewport in
+      let scale = min(1, viewport.size.height / max(1, cardSize.height),
+                      viewport.size.width / max(1, cardSize.width))
+      cards
+        .frame(width: 2 * cardWidth + 8)
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { cardSize = $0 }
+        .scaleEffect(scale, anchor: .bottom)
+        .frame(width: viewport.size.width, height: viewport.size.height, alignment: .bottom)
+    }
   }
 }
 

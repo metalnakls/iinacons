@@ -120,6 +120,18 @@ struct PlaybackSettingsSmoke {
       $0.horizontalScrollElasticity == .none && !$0.usesPredominantAxisScrolling
     }
     precondition(trackScrolls.count >= 3, "All three track cards must accept diagonal input")
+    precondition(subtitleRow.enclosingScrollView == nil, "The settings grid must not scroll")
+    for height in [405.0, 330, 540] {
+      cardHost.setFrameSize(NSSize(width: 600, height: height))
+      cardHost.layoutSubtreeIfNeeded()
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+      cardHost.layoutSubtreeIfNeeded()
+      let row = subtitleRow.convert(subtitleRow.bounds, to: cardHost)
+      precondition(cardHost.bounds.contains(row), "Top subtitle row clipped at height \(height): \(row)")
+      for list in trackScrolls {
+        precondition(cardHost.bounds.contains(list.convert(list.bounds, to: cardHost)), "Track list clipped")
+      }
+    }
     print("subtitle-row-y=\(subtitleRect.midY)")
     precondition(!playerWindow.isVisible, "The geometry check must not show a window")
     model.subtitleRowMoved = { _ in }
