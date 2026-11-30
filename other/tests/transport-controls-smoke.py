@@ -243,6 +243,7 @@ floating.translatesAutoresizingMaskIntoConstraints = false
 content.addSubview(floating)
 NSLayoutConstraint.activate([
   floating.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 8),
+  floating.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -8),
   floating.centerYAnchor.constraint(equalTo: content.centerYAnchor),
 ])
 transport.floatingOSCTransport!.layoutSubtreeIfNeeded()
@@ -254,8 +255,8 @@ for width in [285.0, 640.0, 900.0] {
   root.layoutSubtreeIfNeeded()
   content.layoutSubtreeIfNeeded()
   let host = transport.floatingOSCTransport!
-  precondition(host.bounds.width > 24 && host.bounds.height > 0,
-    "The SwiftUI playback row must be usable at width \(width)")
+  precondition(host.bounds.width >= floating.bounds.width - 1 && host.bounds.height > 0,
+    "The SwiftUI playback row must fill the floating bar at width \(width): host=\(host.bounds.width), bar=\(floating.bounds.width)")
   let hit = content.hitTest(host.convert(NSPoint(x: host.bounds.midX, y: host.bounds.midY), to: content))
   precondition(hit != nil && hit !== dragSurface, "The SwiftUI row must receive hits")
 }

@@ -1359,6 +1359,7 @@ class MainWindowController: PlayerWindowController {
       host.sizingOptions = [.intrinsicContentSize]
       floatingOSCTransport = host
       oscTransportView.addArrangedSubview(host)
+      host.widthAnchor.constraint(equalTo: oscTransportView.widthAnchor).isActive = true
       oscTransportView.setVisibilityPriority(.mustHold, for: host)
     } else {
       if let host = floatingOSCTransport {
@@ -1418,6 +1419,7 @@ class MainWindowController: PlayerWindowController {
     floating.alignment = .centerY
     floating.spacing = OSCDesignMetrics.floatingHorizontalInset
     floating.addView(oscTransportView, in: .leading)
+    oscTransportView.widthAnchor.constraint(equalTo: floating.widthAnchor).isActive = true
     floating.setVisibilityPriority(.mustHold, for: oscTransportView)
   }
 
