@@ -4,6 +4,7 @@ enum YINAError: Error { case unsupportedMPVNodeFormat(UInt32) }
 enum Logger { enum Level { case verbose, warning } }
 enum MPVProperty {
   static let playlist = "playlist", timePos = "time-pos", duration = "duration", eofReached = "eof-reached"
+  static let pausedForCache = "paused-for-cache", idleActive = "idle-active"
   static let timeRemainingFull = "time-remaining/full", playtimeRemainingFull = "playtime-remaining/full"
 }
 enum MPVOption {
@@ -23,7 +24,7 @@ final class Info {
   var isNetworkResource = true, isRemoteFile = false
   var isRemotePlayback: Bool { isNetworkResource || isRemoteFile }
   var videoPosition: VideoTime? = VideoTime(18), videoDuration: VideoTime? = VideoTime(30)
-  var isSeeking = false, shouldAutoLoadFiles = false, justStartedFile = false
+  var pausedForCache = false, isSeeking = false, shouldAutoLoadFiles = false, justStartedFile = false
   var vid: Int? = 0, aid: Int? = 1, sid: Int? = 0, secondSid: Int? = 0
 }
 final class VideoView { func displayIdle() {}; func displayActive() {} }
@@ -40,7 +41,11 @@ final class Controller {
   func cancelPendingPiPEntry() {}
   func showWindow(_ sender: Any?) {}
 }
-final class Shared { func stop() {}; func fileEnded(dueToStopCommand: Bool) {} }
+final class Shared {
+  func stop() {}
+  func fileEnded(dueToStopCommand: Bool) {}
+  func playbackObservation(position: Double?, observedAt: Double?, cachePaused: Bool, seeking: Bool) {}
+}
 final class MemoryUsage { static let shared = MemoryUsage(); func logUsage(_ s: String) {} }
 final class AppDelegate { static let shared = AppDelegate(); let openURLWindow = OpenURL() }
 final class OpenURL { var window: Window?; func failedToLoadURL() {} }

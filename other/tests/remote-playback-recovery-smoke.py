@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise production recovery, idle handling and hooks with real libmpv I/O faults."""
 from pathlib import Path
+import os
 import subprocess
 import tempfile
 import wave
@@ -34,7 +35,7 @@ with tempfile.TemporaryDirectory(prefix='yina-remote-recovery-') as d:
     header.write_text('#include <mpv/client.h>\n#include <mpv/stream_cb.h>\n')
     swift = d / 'fixture.swift'; swift.write_text(fixture)
     binary = d / 'recovery'
-    subprocess.run(['xcrun', 'swiftc', '-parse-as-library', '-module-cache-path', '/private/tmp/yina-event-module-cache',
+    subprocess.run(['xcrun', 'swiftc', '-parse-as-library', '-module-cache-path', os.environ.get('SWIFT_MODULE_CACHE_PATH', str(d / 'modules')),
         '-I', str(repo / 'deps/include'), '-import-objc-header', str(header),
         str(repo / 'yina/PlayerState.swift'), str(repo / 'yina/PlaybackTransport.swift'), str(repo / 'yina/MPVNode.swift'),
         str(repo / 'yina/MPVAsyncClient.swift'), str(repo / 'yina/MPVHook.swift'), str(swift),
