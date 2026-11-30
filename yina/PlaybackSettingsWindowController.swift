@@ -21,6 +21,11 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
   private weak var player: PlayerCore?
   private var observations: [NSObjectProtocol] = []
   private var embeddedHost: NSView?
+  private weak var subtitleRowView: NSView?
+  private var subtitleOriginalOffset: Double?
+  private var subtitleOffsetGeneration = 0
+  private var lastSubtitleOffset: Double?
+  private var subtitleBaselineMargin: Double = 0
   private let preferences = Preference.Observer()
   private var audioDevices: [PlaybackSettingsAudioDevice] = []
   private var audioDevice = "auto"
@@ -40,6 +45,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
 
     super.init(window: nil)
     model.dismiss = { [weak self] in self?.dismiss() }
+    model.subtitleRowMoved = { [weak self] view in self?.positionSubtitle(at: view) }
     model.perform = { [weak self] in self?.perform($0) }
     preferences.addAll([.subStyle, .subOverrideLevel, .subVisibility]) { [weak self] _ in
       DispatchQueue.main.async { self?.refresh() }
@@ -84,6 +90,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
         host.sizingOptions = []
         embeddedHost = host
         main.setQuickSettingsHost(host)
+        beginSubtitlePositioning(for: player)
       }
       main.window?.makeKeyAndOrderFront(nil)
     } else if embeddedHost == nil {
@@ -100,11 +107,59 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
 
   private func dismiss() {
     if embeddedHost != nil {
+      restoreSubtitlePosition()
       embeddedHost = nil
       player?.mainWindow.setQuickSettingsHost(nil)
     }
     if isWindowLoaded { window?.orderOut(nil) }
     unbind()
+  }
+
+
+  private func beginSubtitlePositioning(for player: PlayerCore) {
+    subtitleOffsetGeneration += 1
+    let generation = subtitleOffsetGeneration
+    player.mpv.getStringsAsync(["sub-margin-y-offset", "sub-margin-y", "sub-pos"]) { [weak self, weak player] values in
+      guard let self, let player, self.player === player, self.embeddedHost != nil,
+            self.subtitleOffsetGeneration == generation,
+            let raw = values["sub-margin-y-offset"], let offset = Double(raw),
+            let margin = values["sub-margin-y"].flatMap(Double.init),
+            let position = values["sub-pos"].flatMap(Double.init) else { return }
+      self.subtitleOriginalOffset = offset
+      self.subtitleBaselineMargin = margin + (100 - position) * 7.2
+      if let row = self.subtitleRowView { self.positionSubtitle(at: row) }
+    }
+  }
+
+  private func positionSubtitle(at row: NSView) {
+    subtitleRowView = row
+    guard let player, let host = embeddedHost, row.window != nil,
+          row.isDescendant(of: host), subtitleOriginalOffset != nil,
+          !model.snapshot.imageSubtitles else { return }
+    let video = player.mainWindow.videoView
+    guard video.bounds.height > 0 else { return }
+    let rect = row.convert(row.bounds, to: video)
+    // mpv expresses the subtitle margin in pixels scaled to a 720-point video height.
+    let target = max(0, rect.midY) * 720 / video.bounds.height - subtitleBaselineMargin
+    let value = Double(target.rounded())
+    guard lastSubtitleOffset != value else { return }
+    lastSubtitleOffset = value
+    player.mpv.setAsync("sub-margin-y-offset", .double(value), coalescing: true)
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.embeddedHost != nil else { return }
+      self.model.nativeSubtitlePositioned = true
+    }
+  }
+
+  private func restoreSubtitlePosition() {
+    subtitleOffsetGeneration += 1
+    if let original = subtitleOriginalOffset {
+      player?.mpv.setAsync("sub-margin-y-offset", .double(original), coalescing: true)
+    }
+    subtitleOriginalOffset = nil
+    subtitleRowView = nil
+    lastSubtitleOffset = nil
+    model.nativeSubtitlePositioned = false
   }
 
   func windowDidChangeScreen(_ notification: Notification) {

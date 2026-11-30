@@ -63,6 +63,8 @@ enum PlaybackSettingsAction {
 final class PlaybackSettingsModel: ObservableObject {
   @Published var section = PlaybackSettingsTrackKind.video
   var dismiss: () -> Void = {}
+  var subtitleRowMoved: (NSView) -> Void = { _ in }
+  @Published var nativeSubtitlePositioned = false
   @Published var snapshot = PlaybackSettingsSnapshot()
   let styles: [PlaybackSettingsStyle]
   let overrides: [PlaybackSettingsChoice]
@@ -537,6 +539,7 @@ struct PlaybackSettingsCards: View {
       Button { model.cycleSubtitleStyle(-1) } label: { Image(systemName: "chevron.left").frame(width: 24, height: 30).contentShape(Rectangle()) }
         .accessibilityLabel("Previous subtitle style")
       Text(model.subtitlePreviewText)
+        .opacity(model.nativeSubtitlePositioned && model.subtitlePreviewText != "subtitle preview." ? 0 : 1)
         .font(.custom(style?.fontName ?? "Helvetica", size: 20).weight(style?.bold == true ? .bold : .regular))
         .foregroundStyle(Color(nsColor: style?.color ?? .white))
         .padding(.horizontal, style?.opaqueBackground == true ? 4 : 0)
@@ -547,6 +550,7 @@ struct PlaybackSettingsCards: View {
       Button { model.cycleSubtitleStyle(1) } label: { Image(systemName: "chevron.right").frame(width: 24, height: 30).contentShape(Rectangle()) }
         .accessibilityLabel("Next subtitle style")
     }.buttonStyle(.plain).frame(height: 44).disabled(model.snapshot.imageSubtitles)
+      .background(SubtitleRowGeometry(report: model.subtitleRowMoved))
   }
 
   private var timing: some View {
@@ -631,5 +635,27 @@ struct PlaybackSettingsCards: View {
         }
       }.font(.system(size: 12)).foregroundStyle(.white).frame(maxWidth: .infinity).padding(.vertical, 8)
     }.scrollIndicators(.automatic)
+  }
+}
+
+/// Reports the actual row in the player window as SwiftUI lays it out.
+private struct SubtitleRowGeometry: NSViewRepresentable {
+  let report: (NSView) -> Void
+  func makeNSView(context: Context) -> RowView {
+    let view = RowView()
+    view.report = report
+    return view
+  }
+  func updateNSView(_ view: RowView, context: Context) { view.report = report }
+  final class RowView: NSView {
+    var report: (NSView) -> Void = { _ in }
+    override func layout() {
+      super.layout()
+      report(self)
+    }
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      report(self)
+    }
   }
 }
