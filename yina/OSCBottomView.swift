@@ -22,6 +22,7 @@ class OSCBottomView: NSView {
   weak var mainWindow: MainWindowController!
   private let prefObserver = Preference.Observer()
 
+  let settingsStack = NSStackView()
   var oscView: TimeLabelOverflowedStackView!
 
   private var translucentView: TranslucentView!
@@ -43,8 +44,14 @@ class OSCBottomView: NSView {
 
     self.oscView = TimeLabelOverflowedStackView()
     oscView.translatesAutoresizingMaskIntoConstraints = false
-    container.addSubview(oscView)
-    oscView.padding(.vertical(.oscVerticalPadding),
+    settingsStack.translatesAutoresizingMaskIntoConstraints = false
+    settingsStack.orientation = .vertical
+    settingsStack.alignment = .centerX
+    settingsStack.spacing = 0
+    container.addSubview(settingsStack)
+    settingsStack.addArrangedSubview(oscView)
+    oscView.widthAnchor.constraint(equalTo: settingsStack.widthAnchor).isActive = true
+    settingsStack.padding(.vertical(.oscVerticalPadding),
                     .horizontal(OSCDesignMetrics.dockedHorizontalInset))
     translucentView.setContent(container)
 

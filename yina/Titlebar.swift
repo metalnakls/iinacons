@@ -39,7 +39,7 @@ class Titlebar: NSView {
 
   private var onTopButton: NSButton
 
-  private var container: NSStackView!
+  private(set) var container: NSStackView!
   private var titlebarContainer: NSView!
   private var titleHeightConstraint: NSLayoutConstraint!
   private var trailingConstraint: NSLayoutConstraint!

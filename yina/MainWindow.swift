@@ -24,6 +24,14 @@ class MainWindow: CommonWindow {
   }
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    if let controller = windowController as? MainWindowController, controller.quickSettingsHost != nil {
+      let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .function])
+      if (event.keyCode == 53 && modifiers.isEmpty) ||
+         (modifiers == .command && event.charactersIgnoringModifiers?.lowercased() == "w") {
+        PlaybackSettingsWindowController.dismiss(for: controller.player)
+        return true
+      }
+    }
     /// AppKit by default will prioritize menu item key equivalents over arrow key navigation
     /// (although for some reason it is the opposite for `ESC`, `TAB`, `ENTER` or `RETURN`).
     /// Need to add an explicit check here for arrow keys to ensure that they always work when desired.

@@ -671,8 +671,7 @@ class MenuController: NSObject, NSMenuDelegate {
 
   private func updateAudioMenu() {
     let player = PlayerCore.active
-    let isDisplayingSettings = player.mainWindow.sidebars.isShowing(.settings) &&
-          player.mainWindow.sidebars.quickSettingView.currentTab == .audio
+    let isDisplayingSettings = MainActor.assumeIsolated { PlaybackSettingsWindowController.section(for: player) == .audio }
     quickSettingsAudio?.title = isDisplayingSettings ? Constants.String.hideAudioPanel :
         Constants.String.audioPanel
     let volFmtString: String
@@ -719,8 +718,7 @@ class MenuController: NSObject, NSMenuDelegate {
 
   private func updateSubMenu() {
     let player = PlayerCore.active
-    let isDisplayingSettings = player.mainWindow.sidebars.isShowing(.settings) &&
-          player.mainWindow.sidebars.quickSettingView.currentTab == .sub
+    let isDisplayingSettings = MainActor.assumeIsolated { PlaybackSettingsWindowController.section(for: player) == .subtitles }
     quickSettingsSub?.title = isDisplayingSettings ? Constants.String.hideSubtitlesPanel :
         Constants.String.subtitlesPanel
     hideSubtitles.title = "Show Subtitles"

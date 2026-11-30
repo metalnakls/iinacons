@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-enum PlaybackSettingsTrackKind { case video, audio, subtitles }
+enum PlaybackSettingsTrackKind: String { case video, audio, subtitles = "sub" }
 
 struct PlaybackSettingsChoice: Identifiable, Equatable {
   let id: Int
@@ -55,6 +55,8 @@ enum PlaybackSettingsAction {
 
 @MainActor
 final class PlaybackSettingsModel: ObservableObject {
+  @Published var section = PlaybackSettingsTrackKind.video
+  var dismiss: () -> Void = {}
   @Published var snapshot = PlaybackSettingsSnapshot()
   let styles: [PlaybackSettingsStyle]
   let overrides: [PlaybackSettingsChoice]
@@ -163,26 +165,14 @@ final class PlaybackSettingsPanel: NSPanel {
 
   init(model: PlaybackSettingsModel) {
     super.init(contentRect: NSRect(origin: .zero, size: Self.preferredContentSize),
-               styleMask: [.titled, .closable, .resizable, .fullSizeContentView, .utilityWindow],
+               styleMask: [.titled, .closable, .resizable, .miniaturizable],
                backing: .buffered, defer: false)
-    title = "Settings"
+    title = "Quick Settings"
     isReleasedWhenClosed = false
-    hidesOnDeactivate = true
-    isFloatingPanel = true
-    level = .floating
-    collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
     contentMinSize = Self.minimumContentSize
     contentMaxSize = Self.maximumContentSize
-    isMovableByWindowBackground = false
-    titlebarAppearsTransparent = true
-    isOpaque = false
-    backgroundColor = .clear
-
-    let glass = NSGlassEffectView()
-    glass.autoresizingMask = [.width, .height]
-    contentView = glass
     let content = NSView()
-    glass.contentView = content
+    contentView = content
     let host = PlaybackSettingsHostingView(model: model)
     host.sizingOptions = []
     host.translatesAutoresizingMaskIntoConstraints = false
@@ -195,6 +185,8 @@ final class PlaybackSettingsPanel: NSPanel {
       host.bottomAnchor.constraint(equalTo: content.bottomAnchor),
     ])
   }
+
+  override func cancelOperation(_ sender: Any?) { performClose(sender) }
 
   /// Apply the same bounds after AppKit restores a legacy autosaved frame.
   /// NSWindow's resize limits do not constrain a programmatic frame restore.
@@ -225,7 +217,7 @@ final class PlaybackSettingsPanel: NSPanel {
 /// SwiftUI first resolves the environment. Keep the hosted controls in sync
 /// when the panel switches between Aqua and Dark Aqua.
 @MainActor
-private final class PlaybackSettingsHostingView: NSHostingView<AnyView> {
+final class PlaybackSettingsHostingView: NSHostingView<AnyView> {
   private let model: PlaybackSettingsModel
 
   init(model: PlaybackSettingsModel) {
@@ -256,80 +248,48 @@ struct PlaybackSettingsView: View {
   @ObservedObject var model: PlaybackSettingsModel
   private let imageLabels = ["Brightness", "Contrast", "Saturation", "Gamma", "Hue"]
   private let bandLabels = ["Bass", "Mid", "Treble"]
-  // These are local panel metrics, chosen for the compact two-column layout.
-  private let columnSpacing: CGFloat = 14
-  private let sectionSpacing: CGFloat = 20
-  private let sectionInset: CGFloat = 18
-  private let consoleHeight: CGFloat = 228
-
   var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: sectionSpacing) {
-        VStack(alignment: .leading, spacing: 4) {
-          Text("Playback").font(.largeTitle.weight(.semibold))
-            .foregroundStyle(Color(nsColor: .labelColor))
-          Text("Picture, sound, and subtitles")
-            .font(.subheadline).foregroundStyle(Color(nsColor: .secondaryLabelColor))
+    VStack {
+      HStack {
+        Picker("Quick Settings", selection: $model.section) {
+          Text("Picture").tag(PlaybackSettingsTrackKind.video)
+          Text("Audio").tag(PlaybackSettingsTrackKind.audio)
+          Text("Subtitles").tag(PlaybackSettingsTrackKind.subtitles)
         }
-        if !model.snapshot.hasMedia {
-          Label("Open a video to adjust picture and sound", systemImage: "play.rectangle")
-            .font(.callout).foregroundStyle(.secondary)
-        }
-        HStack(alignment: .top, spacing: columnSpacing) {
-          videoSection.frame(maxWidth: .infinity, alignment: .topLeading)
-          audioSection.frame(maxWidth: .infinity, alignment: .topLeading)
-        }
-        subtitleSection
+        .labelsHidden().pickerStyle(.segmented)
+        Button(action: model.dismiss) { Image(systemName: "xmark") }
+          .buttonStyle(.borderless).accessibilityLabel("Close Quick Settings")
       }
-      .padding(sectionSpacing)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .foregroundStyle(Color(nsColor: .labelColor))
+      .padding(.horizontal)
+      Form {
+        switch model.section {
+        case .video: videoSection
+        case .audio: audioSection
+        case .subtitles: subtitleSection
+        }
+      }
+      .formStyle(.grouped)
+      .scrollContentBackground(.hidden)
     }
-    .scrollEdgeEffectStyle(.soft, for: .top)
+    .padding(.top)
   }
 
-  private var videoSection: some View {
-    VStack(alignment: .leading, spacing: 9) {
-      HStack {
-        Label("Picture", systemImage: "film").font(.title3.weight(.semibold))
-        Spacer()
-        Button("Reset", action: model.resetImage)
-          .buttonStyle(.borderless)
-          .controlSize(.small)
-          .disabled(!model.snapshot.hasMedia || model.snapshot.videoValues.allSatisfy { $0 == 0 })
-        Menu { videoMenu } label: { Image(systemName: "ellipsis") }
-          .menuStyle(.borderlessButton).fixedSize()
-          .accessibilityLabel("Video options")
-      }
-      Rectangle().fill(Color(nsColor: .separatorColor)).frame(height: 1)
+  @ViewBuilder private var videoSection: some View {
+    Section { videoMenu }
+    Section("Picture adjustments") {
       Grid(horizontalSpacing: 12, verticalSpacing: 8) {
         ForEach(imageLabels.indices, id: \.self) { index in
           sliderRow(imageLabels[index], value: model.imageBinding(index), range: -100...100, unit: "")
         }
       }
       .disabled(!model.snapshot.hasMedia)
+      Button("Reset", action: model.resetImage).disabled(!model.snapshot.hasMedia)
     }
-    .padding(sectionInset)
-    .frame(height: consoleHeight, alignment: .top)
-    .frame(maxWidth: .infinity)
-    .background(consoleSurface)
-    .contextMenu { videoMenu }
   }
 
-  private var audioSection: some View {
-    VStack(alignment: .leading, spacing: 9) {
-      HStack {
-        Label("Sound", systemImage: "waveform").font(.title3.weight(.semibold))
-        Spacer()
-        Button("Reset", action: model.resetAudio)
-          .buttonStyle(.borderless)
-          .controlSize(.small)
-          .disabled(!model.snapshot.hasMedia || model.snapshot.audioGains.allSatisfy { $0 == 0 })
-        Menu { audioMenu } label: { Image(systemName: "ellipsis") }
-          .menuStyle(.borderlessButton).fixedSize()
-          .accessibilityLabel("Audio options")
-      }
-      Rectangle().fill(Color(nsColor: .separatorColor)).frame(height: 1)
+  @ViewBuilder private var audioSection: some View {
+    Section { audioMenu }
+    Section("Equalizer") {
       HStack(alignment: .top, spacing: 4) {
         ForEach(bandLabels.indices, id: \.self) { index in
           VStack(spacing: 6) {
@@ -348,35 +308,27 @@ struct PlaybackSettingsView: View {
           .frame(maxWidth: .infinity)
         }
       }
+      Button("Reset", action: model.resetAudio).disabled(!model.snapshot.hasMedia)
     }
-    .padding(sectionInset)
-    .frame(height: consoleHeight, alignment: .top)
-    .frame(maxWidth: .infinity)
-    .background(consoleSurface)
-    .contextMenu { audioMenu }
   }
 
-  private var subtitleSection: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      HStack {
-        Label("Subtitles", systemImage: "captions.bubble").font(.title3.weight(.semibold))
-        Spacer()
+  @ViewBuilder private var subtitleSection: some View {
+    Section {
         Toggle("Show subtitles", isOn: Binding(get: { model.snapshot.subtitleID > 0 && model.snapshot.subtitleVisible }, set: {
           model.snapshot.subtitleVisible = $0
           model.perform(.subtitleVisibility($0))
         }))
-        .toggleStyle(.switch).labelsHidden().fixedSize()
+        .toggleStyle(.switch)
         .disabled(!model.snapshot.hasMedia || model.snapshot.subtitleID == 0)
-        Menu { subtitleMenu } label: { Image(systemName: "ellipsis") }
-          .menuStyle(.borderlessButton).fixedSize()
-          .accessibilityLabel("Subtitle options")
-      }
+      subtitleMenu
       Button { model.perform(.onlineSubtitles) } label: {
         Label("Find Online Subtitles…", systemImage: "magnifyingglass")
       }
         .buttonStyle(.borderless)
         .disabled(!model.snapshot.hasMedia)
-      subtitleTiming
+    }
+    Section { subtitleTiming }
+    Section("Subtitle style") {
       LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
         ForEach(model.styles) { style in
           Button {
@@ -419,9 +371,7 @@ struct PlaybackSettingsView: View {
           .font(.caption).foregroundStyle(.secondary)
       }
     }
-    .padding(sectionInset)
-    .background(consoleSurface)
-    .contextMenu { subtitleMenu }
+
   }
 
   private var subtitleTiming: some View {
@@ -457,13 +407,6 @@ struct PlaybackSettingsView: View {
         .font(.caption).foregroundStyle(.secondary)
     }
     .disabled(!model.snapshot.hasMedia || model.snapshot.subtitleID == 0)
-  }
-
-  private var consoleSurface: some View {
-    RoundedRectangle(cornerRadius: 16)
-      .fill(Color(nsColor: .controlBackgroundColor).opacity(0.58))
-      .overlay(RoundedRectangle(cornerRadius: 16)
-        .strokeBorder(Color(nsColor: .separatorColor).opacity(0.7), lineWidth: 1))
   }
 
   private func sliderRow(_ label: String, value: Binding<Double>, range: ClosedRange<Double>, unit: String) -> some View {

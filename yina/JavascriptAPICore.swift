@@ -241,7 +241,9 @@ fileprivate class WindowAPI: JavascriptAPI, CoreSubAPIExportable {
     case "visible":
       return window.window!.occlusionState.contains(.visible)
     case "sidebar":
-      return window.sidebars.isShowing(.settings) ? window.sidebars.quickSettingView.currentTab.name : NSNull()
+      return Utility.executeOnMainThread {
+        MainActor.assumeIsolated { PlaybackSettingsWindowController.section(for: window.player)?.rawValue }
+      } as Any? ?? NSNull()
     case "screens":
       let current = window.window!.screen!
       let main = NSScreen.main
@@ -292,6 +294,7 @@ fileprivate class WindowAPI: JavascriptAPI, CoreSubAPIExportable {
       if let name = value as? String {
         window.sidebars.show(tab: name, force: true, hideIfAlreadyShown: false)
       } else {
+        DispatchQueue.main.async { PlaybackSettingsWindowController.dismiss(for: window.player) }
         window.sidebars.hideAllSideBars()
       }
     case "miniaturized":

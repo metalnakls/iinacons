@@ -56,6 +56,7 @@ final class WindowHarness { var videoViewContainer:NSView! }
 class Bar: NSView {
  static let preferredWidth:CGFloat=460, horizontalInset:CGFloat=16, verticalMargin:CGFloat=25, assumedHeight:CGFloat=40
  let mainWindow:WindowHarness
+  var preferredWidthConstraint: NSLayoutConstraint!
  var xConstraint:NSLayoutConstraint!
  var yConstraint:NSLayoutConstraint!
  init(mainWindow:WindowHarness) { self.mainWindow=mainWindow;super.init(frame:.zero) }

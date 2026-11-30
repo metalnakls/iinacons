@@ -20,7 +20,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
   let model: PlaybackSettingsModel
   private weak var player: PlayerCore?
   private var observations: [NSObjectProtocol] = []
-  private var applicationObservations: [NSObjectProtocol] = []
+  private var embeddedHost: NSView?
   private let preferences = Preference.Observer()
   private var audioDevices: [PlaybackSettingsAudioDevice] = []
   private var audioDevice = "auto"
@@ -34,51 +34,85 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
       PlaybackSettingsChoice(id: $0.rawValue, title: $0.description)
     })
 
-    let panel = PlaybackSettingsPanel(model: model)
-    super.init(window: panel)
-    panel.delegate = self
-    panel.center()
-    if !AppEnvironment.isCleanStart { panel.setFrameAutosaveName("YINAPlaybackSettings") }
-    panel.normalizeSavedFrame()
+    super.init(window: nil)
+    model.dismiss = { [weak self] in self?.dismiss() }
     model.perform = { [weak self] in self?.perform($0) }
     preferences.addAll([.subStyle, .subOverrideLevel, .subVisibility]) { [weak self] _ in
       DispatchQueue.main.async { self?.refresh() }
     }
   }
 
+  override func loadWindow() {
+    let panel = PlaybackSettingsPanel(model: model)
+    window = panel
+    panel.delegate = self
+    panel.center()
+    if !AppEnvironment.isCleanStart { panel.setFrameAutosaveName("YINAPlaybackSettings") }
+    panel.normalizeSavedFrame()
+  }
+
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-  func show(for player: PlayerCore) {
-    bind(to: player)
-    (window as? PlaybackSettingsPanel)?.normalizeSavedFrame()
-    if applicationObservations.isEmpty {
-      applicationObservations.append(NotificationCenter.default.addObserver(
-        forName: NSWindow.didBecomeMainNotification, object: nil, queue: .main
-      ) { [weak self] notification in
-        MainActor.assumeIsolated {
-          guard let controller = (notification.object as? NSWindow)?.windowController as? PlayerWindowController else { return }
-          self?.bind(to: controller.player)
-        }
-      })
+  static func section(for player: PlayerCore) -> PlaybackSettingsTrackKind? {
+    guard let instance, instance.isShown(for: player) else { return nil }
+    return instance.model.section
+  }
+
+  static func dismiss(for player: PlayerCore) {
+    guard let instance, instance.isShown(for: player) else { return }
+    instance.dismiss()
+  }
+
+  func show(for player: PlayerCore, section: PlaybackSettingsTrackKind? = nil, toggle: Bool = true) {
+    if isShown(for: player), toggle, section == nil || section == model.section {
+      dismiss()
+      return
     }
-    showWindow(nil)
-    window?.makeKeyAndOrderFront(nil)
+    if self.player !== player { dismiss() }
+    bind(to: player)
+    if let section { model.section = section }
+    let main = player.mainWindow!
+    if main.loaded, main.window?.isVisible == true, main.pipStatus == .notInPIP, !player.disableUI,
+       !main.interactiveMode.isActive, !main.liveText.isActive {
+      if isWindowLoaded { window?.orderOut(nil) }
+      if embeddedHost == nil {
+        let host = PlaybackSettingsHostingView(model: model)
+        embeddedHost = host
+        main.setQuickSettingsHost(host)
+      }
+      main.window?.makeKeyAndOrderFront(nil)
+    } else if embeddedHost == nil {
+      (window as? PlaybackSettingsPanel)?.normalizeSavedFrame()
+      showWindow(nil)
+      window?.makeKeyAndOrderFront(nil)
+    }
     NotificationCenter.default.post(name: .yinaSidebarStatusChanged, object: nil)
   }
 
   func isShown(for player: PlayerCore) -> Bool {
-    self.player === player && window?.isVisible == true
+    self.player === player && (embeddedHost != nil || (isWindowLoaded && window?.isVisible == true))
+  }
+
+  private func dismiss() {
+    if embeddedHost != nil {
+      embeddedHost = nil
+      player?.mainWindow.setQuickSettingsHost(nil)
+    }
+    if isWindowLoaded { window?.orderOut(nil) }
+    unbind()
   }
 
   func windowDidChangeScreen(_ notification: Notification) {
     (window as? PlaybackSettingsPanel)?.normalizeSavedFrame()
   }
 
-  func windowWillClose(_ notification: Notification) {
+  func windowWillClose(_ notification: Notification) { unbind() }
+
+  private func unbind() {
     deviceRefreshGeneration &+= 1
-    (observations + applicationObservations).forEach(NotificationCenter.default.removeObserver)
+    observations.forEach(NotificationCenter.default.removeObserver)
     observations.removeAll()
-    applicationObservations.removeAll()
+    model.setEditing(false)
     player = nil
     NotificationCenter.default.post(name: .yinaSidebarStatusChanged, object: nil)
   }
@@ -211,7 +245,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     let media = player.info.currentURL
     Utility.quickOpenPanel(title: audio ? "Load External Audio" : "Load External Subtitles",
                           chooseDir: false, dir: player.info.currentURL?.deletingLastPathComponent(),
-                          sheetWindow: window,
+                          sheetWindow: embeddedHost?.window ?? window,
                           allowedFileTypes: audio ? Utility.supportedFileExt[.audio]! : Utility.containsSubExt) { [weak player] url in
       guard let player, player.info.state.active, player.info.currentURL == media else { return }
       if audio { player.loadExternalAudioFile(url) }

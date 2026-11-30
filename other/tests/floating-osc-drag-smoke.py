@@ -72,6 +72,7 @@ final class WindowHarness {{
 final class FloatingOSCHarness: NSView {{
 {metrics}
   let mainWindow: WindowHarness
+  var preferredWidthConstraint: NSLayoutConstraint!
   private var xConstraint: NSLayoutConstraint!
   private var yConstraint: NSLayoutConstraint!
   var isDragging = false

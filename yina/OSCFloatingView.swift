@@ -216,6 +216,7 @@ private final class OSCFloatingContentView: NSView {
 
     var candidate: NSView? = hit
     while let view = candidate, view !== self {
+      if view is PlaybackSettingsHostingView { return hit }
       if view is NSControl {
         return hit
       }
@@ -296,6 +297,7 @@ class OSCFloatingView: TranslucentView {
   private var prefersUnfilteredVisibleAppearance = false
   private var dissolveAnimationInProgress = false
 
+  let settingsStack = NSStackView()
   var oscBottomView: TimeLabelOverflowedStackView!
 
   /// Share AppKit's outer content margin with the timeline gaps without copying its value.
@@ -311,6 +313,7 @@ class OSCFloatingView: TranslucentView {
   private var isAlignFeedbackSent = false
   private var dragStartPointerInVideo: NSPoint?
   private var dragStartOriginInVideo: NSPoint?
+  private(set) var preferredWidthConstraint: NSLayoutConstraint!
   private var xConstraint: NSLayoutConstraint!
 
   @discardableResult
@@ -349,11 +352,17 @@ class OSCFloatingView: TranslucentView {
 
     self.oscBottomView = TimeLabelOverflowedStackView()
     oscBottomView.translatesAutoresizingMaskIntoConstraints = false
-    container.addSubview(oscBottomView)
-    oscBottomView.padding(.vertical(8))
+    settingsStack.translatesAutoresizingMaskIntoConstraints = false
+    settingsStack.orientation = .vertical
+    settingsStack.alignment = .centerX
+    settingsStack.spacing = 0
+    container.addSubview(settingsStack)
+    settingsStack.addArrangedSubview(oscBottomView)
+    oscBottomView.widthAnchor.constraint(equalTo: settingsStack.widthAnchor).isActive = true
+    settingsStack.padding(.vertical(8))
     NSLayoutConstraint.activate([
-      oscBottomView.leadingAnchor.constraint(equalTo: container.layoutMarginsGuide.leadingAnchor),
-      oscBottomView.trailingAnchor.constraint(equalTo: container.layoutMarginsGuide.trailingAnchor),
+      settingsStack.leadingAnchor.constraint(equalTo: container.layoutMarginsGuide.leadingAnchor),
+      settingsStack.trailingAnchor.constraint(equalTo: container.layoutMarginsGuide.trailingAnchor),
     ])
 
     setContent(container)
@@ -439,6 +448,7 @@ class OSCFloatingView: TranslucentView {
     // OSC size and placement must yield to AppKit's window-size constraint.
     // defaultHigh would let this overlay widen portrait playback windows.
     let preferredWidth = widthAnchor.constraint(equalToConstant: Self.preferredWidth)
+    preferredWidthConstraint = preferredWidth
     preferredWidth.priority = .dragThatCannotResizeWindow
     preferredWidth.isActive = true
     widthAnchor.constraint(lessThanOrEqualTo: videoView.widthAnchor,

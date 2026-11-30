@@ -1180,6 +1180,48 @@ class MainWindowController: PlayerWindowController {
     }
   }
 
+  private(set) var quickSettingsHost: NSView?
+  private var quickSettingsConstraints: [NSLayoutConstraint] = []
+
+  func setQuickSettingsHost(_ host: NSView?) {
+    NSLayoutConstraint.deactivate(quickSettingsConstraints)
+    quickSettingsConstraints.removeAll()
+    quickSettingsHost?.removeFromSuperview()
+    quickSettingsHost = host
+    let expandedFloating = host != nil && oscPosition == .floating
+    oscFloatingView.preferredWidthConstraint.constant = expandedFloating
+      ? PlaybackSettingsPanel.preferredContentSize.width : OSCFloatingView.preferredWidth
+    if let host {
+      host.translatesAutoresizingMaskIntoConstraints = false
+      let stack: NSStackView
+      switch oscPosition {
+      case .floating: stack = oscFloatingView.settingsStack
+      case .bottom: stack = oscBottomView.settingsStack
+      case .top: stack = titleBarView.container
+      }
+      stack.insertArrangedSubview(host, at: oscPosition == .top ? stack.arrangedSubviews.count : 0)
+      let height = host.heightAnchor.constraint(equalTo: videoViewContainer.heightAnchor, multiplier: 0.5)
+      height.priority = .dragThatCannotResizeWindow
+      quickSettingsConstraints = [host.widthAnchor.constraint(equalTo: stack.widthAnchor), height,
+                                  host.heightAnchor.constraint(lessThanOrEqualToConstant: PlaybackSettingsPanel.minimumContentSize.height)]
+      NSLayoutConstraint.activate(quickSettingsConstraints)
+      destroyTimer()
+      showUI()
+    } else {
+      updateTimer()
+    }
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = AccessibilityPreferences.motionReductionEnabled ? 0 :
+        AccessibilityPreferences.adjustedDuration(NSAnimationContext.current.duration)
+      context.allowsImplicitAnimation = context.duration > 0
+      window?.contentView?.layoutSubtreeIfNeeded()
+      if oscPosition == .floating {
+        oscFloatingView.initPosition()
+        window?.contentView?.layoutSubtreeIfNeeded()
+      }
+    }
+  }
+
   private func setupOnScreenController(withPosition newPosition: Preference.OSCPosition, forced: Bool = false) {
     guard forced || oscPosition != newPosition else { return }
 
@@ -1256,6 +1298,7 @@ class MainWindowController: PlayerWindowController {
     }
 
     configureQuickTimeOSC(isFloating)
+    if let quickSettingsHost { setQuickSettingsHost(quickSettingsHost) }
 
     fadeableViews.update()
     showUI()
@@ -1347,6 +1390,10 @@ class MainWindowController: PlayerWindowController {
   // MARK: - Mouse / Trackpad events
 
   override func keyDown(with event: NSEvent) {
+    if quickSettingsHost != nil, event.keyCode == 53 {
+      PlaybackSettingsWindowController.dismiss(for: player)
+      return
+    }
     if isShowingPersistentOSD {
       let keyCode = KeyCodeHelper.mpvKeyCode(from: event)
       let normalizedKeyCode = KeyCodeHelper.normalizeMpv(keyCode)
@@ -1729,6 +1776,7 @@ class MainWindowController: PlayerWindowController {
   }
 
   func windowWillClose(_ notification: Notification) {
+    PlaybackSettingsWindowController.dismiss(for: player)
     cancelPendingPiPEntry()
     shouldApplyInitialWindowSize = true
     // A source-window close must not reopen that window when native PiP
@@ -2237,12 +2285,16 @@ class MainWindowController: PlayerWindowController {
 
   @objc func hideUIAndCursor() {
     // don't hide UI when dragging control bar
-    if oscFloatingView.isDragging { return }
+    if quickSettingsHost != nil || oscFloatingView.isDragging { return }
     hideUI()
     NSCursor.setHiddenUntilMouseMoves(true)
   }
 
   func hideUI(force: Bool = false) {
+    if quickSettingsHost != nil {
+      guard force else { return }
+      PlaybackSettingsWindowController.dismiss(for: player)
+    }
     // Don't hide UI when in PIP
     guard pipStatus == .notInPIP || animationState == .hidden else {
       return
@@ -2360,6 +2412,7 @@ class MainWindowController: PlayerWindowController {
   }
 
   private func createTimer() {
+    guard quickSettingsHost == nil else { return }
     // create new timer
     let timeout = Preference.float(for: .controlBarAutoHideTimeout)
     hideControlTimer = Timer.scheduledTimer(timeInterval: TimeInterval(timeout), target: self, selector: #selector(self.hideUIAndCursor), userInfo: nil, repeats: false)
@@ -3487,6 +3540,7 @@ extension MainWindowController: PIPViewControllerDelegate {
   }
 
   private func enterPIP(forSpaceChange: Bool) {
+    PlaybackSettingsWindowController.dismiss(for: player)
     if pipStatus == .intermediate {
       pipTransition.waitForVideo()
       return

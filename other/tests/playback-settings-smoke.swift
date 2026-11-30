@@ -106,6 +106,12 @@ struct PlaybackSettingsSmoke {
         return (slider.accessibilityIdentifier(), slider)
       })
     }
+    precondition(model.section == .video && rotarySliders().isEmpty)
+    model.section = .subtitles
+    settle()
+    precondition(rotarySliders().isEmpty)
+    model.section = .audio
+    settle()
     var rotary = rotarySliders()
     precondition(Set(rotary.keys) == ["PlaybackSettingsToneBass", "PlaybackSettingsToneMid", "PlaybackSettingsToneTreble"],
                  "Native rotary controls not present")

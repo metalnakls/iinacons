@@ -106,13 +106,12 @@ class SidebarController: NSObject {
 
   // MARK: - Embedded view controllers
 
-  lazy var quickSettingView = QuickSettingViewController(mainWindow: mainWindow)
   lazy var playlistView = PlaylistViewController(mainWindow: mainWindow)
   lazy var pluginView = PluginViewController(mainWindow: mainWindow)
 
   private func viewController(for viewType: ViewType) -> SidebarViewController? {
     switch viewType {
-    case .settings: quickSettingView
+    case .settings: nil
     case .playlist: playlistView
     case .plugins: pluginView
     case .hidden: nil
@@ -120,7 +119,7 @@ class SidebarController: NSObject {
   }
 
   private var viewControllers: [SidebarViewController] {
-    [quickSettingView, playlistView, pluginView]
+    [playlistView, pluginView]
   }
 
   // MARK: - Layout setup (called from windowDidLoad)
@@ -433,31 +432,19 @@ class SidebarController: NSObject {
   }
 
   func show(sidebar: ViewType? = nil, tab: String? = nil, force: Bool = false, hideIfAlreadyShown: Bool = true) {
-    if sidebar == .settings || ["video", "audio", "sub", "layout"].contains(tab ?? "") {
+    let section = tab.flatMap(PlaybackSettingsTrackKind.init(rawValue:))
+    if sidebar == .settings || section != nil || tab == "layout" {
       DispatchQueue.main.async { [weak self] in
         guard let self else { return }
-        PlaybackSettingsWindowController.shared.show(for: self.mainWindow.player)
+        PlaybackSettingsWindowController.shared.show(for: self.mainWindow.player, section: section,
+                                                      toggle: hideIfAlreadyShown)
       }
       return
     }
-    let view: SidebarViewController = if let sidebar {
-      switch sidebar {
-      case .settings: quickSettingView
-      case .playlist: playlistView
-      case .plugins: pluginView
-      default: fatalError("sidebar must be settings, playlist or plugin")
-      }
-    } else {
-      if let tab {
-        [quickSettingView, playlistView, pluginView].first { $0.findTab(named: tab) != nil }!
-      } else {
-        fatalError("sidebar or tab is required")
-      }
-    }
+    guard let view = sidebar.flatMap(viewController(for:)) ??
+      viewControllers.first(where: { controller in tab.flatMap(controller.findTab(named:)) != nil }) else { return }
     let tabType = tab.flatMap(view.findTab(named:))
-
-    let sidebar = sidebar ?? (view == quickSettingView ? .settings : view == playlistView ? .playlist : .plugins)
-
+    let sidebar = view.sidebarType
     toggleSideBar(type: sidebar, viewController: view, tab: tabType,
                   force: force, hideIfAlreadyShown: hideIfAlreadyShown)
   }
