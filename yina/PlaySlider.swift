@@ -36,32 +36,6 @@ private final class SliderChapterMarks: NSView {
   }
 }
 
-private final class FloatingPlaySliderCell: NSSliderCell {
-  var extendedDynamicRangeHeadroom: CGFloat = 1
-
-  override func drawKnob(_ knobRect: NSRect) {
-    guard extendedDynamicRangeHeadroom > 1,
-          let context = NSGraphicsContext.current?.cgContext else {
-      super.drawKnob(knobRect)
-      return
-    }
-
-    // Isolate AppKit's own thumb rendering, then tint only its existing alpha silhouette.
-    // This keeps the system geometry and hit area while allowing an EDR fill color.
-    NSGraphicsContext.saveGraphicsState()
-    context.beginTransparencyLayer(auxiliaryInfo: nil)
-    super.drawKnob(knobRect)
-    context.setBlendMode(.sourceAtop)
-    NSColor.hdrWhite(intensity: 0.96, headroom: extendedDynamicRangeHeadroom).setFill()
-    NSBezierPath(rect: knobRect).fill()
-    context.setBlendMode(.normal)
-    context.endTransparencyLayer()
-    NSGraphicsContext.restoreGraphicsState()
-  }
-
-
-}
-
 extension NSSlider {
   func replaceCellPreservingConfiguration(with replacement: NSSliderCell) {
     let currentValue = doubleValue
@@ -109,7 +83,7 @@ final class PlaySlider: NSSlider {
   private(set) var usesSystemAppearance = false
   private var originalTrackFillColor: NSColor?
   private var legacyCell: PlaySliderCell!
-  private var floatingCell: FloatingPlaySliderCell!
+  private var floatingCell: NSSliderCell!
   private var chapterMarks: SliderChapterMarks!
   private(set) var isDraggingPlaybackThumb = false
 
@@ -142,7 +116,6 @@ final class PlaySlider: NSSlider {
     get { legacyCell.extendedDynamicRangeHeadroom }
     set {
       legacyCell.extendedDynamicRangeHeadroom = newValue
-      floatingCell.extendedDynamicRangeHeadroom = newValue
       needsDisplay = true
       abLoopA.needsDisplay = true
       abLoopB.needsDisplay = true
@@ -173,7 +146,7 @@ final class PlaySlider: NSSlider {
 
   private func initializeCells() {
     legacyCell = PlaySliderCell()
-    floatingCell = FloatingPlaySliderCell()
+    floatingCell = NSSliderCell()
     [legacyCell, floatingCell].forEach {
       $0.refusesFirstResponder = true
       $0.minValue = 0

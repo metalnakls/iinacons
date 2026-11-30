@@ -48,8 +48,8 @@ import Foundation
     precondition(floatingOSC.contains("imageRect.fill(using: .sourceAtop)"))
 
     let playSlider = try String(contentsOfFile: "yina/PlaySlider.swift", encoding: .utf8)
-    precondition(playSlider.contains("FloatingPlaySliderCell"))
-    precondition(playSlider.contains("floatingCell.extendedDynamicRangeHeadroom = newValue"))
+    precondition(playSlider.contains("floatingCell = NSSliderCell()"))
+    precondition(!playSlider.contains("override func drawKnob"))
 
     let mainWindow = try String(contentsOfFile: "yina/MainWindowController.swift", encoding: .utf8)
     precondition(mainWindow.contains("let enabled = player.info.hdrEnabled"))
