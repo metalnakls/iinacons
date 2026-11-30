@@ -37,4 +37,9 @@ let pip = OSCFloatingGeometry.displayedRect(in: NSRect(x: 0, y: 0, width: 320, h
 let pipAnchor = OSCFloatingGeometry.anchor(horizontal: 0.5, vertical: 0.1, in: pip,
                                             barSize: NSSize(width: 200, height: 40))
 check(pip.contains(pipAnchor), "A small displayed video lost its control anchor")
+let materialBounds = NSRect(x: 0, y: 0, width: 740, height: 600)
+let rowRect = NSRect(x: 16, y: 8, width: 708, height: 40)
+let material = OSCFloatingGeometry.playbackMaterialRect(row: rowRect, bounds: materialBounds, verticalInset: 8)
+check(material == NSRect(x: 0, y: 0, width: 740, height: 56),
+      "Expanded settings must not extend playback glass beyond the transport row")
 print("PASS: current viewport drift reproduced; identical picture rect keeps OSC anchor; migration, rotation and small PiP geometry")
