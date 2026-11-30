@@ -1583,6 +1583,11 @@ class MainWindowController: PlayerWindowController {
         return
       }
 
+      if event.clickCount == 1, event.inAnyOf([videoViewContainer]), !event.inAnyOf(mouseActionDisabledViews) {
+        let dismissedSettings = quickSettingsHost != nil
+        hideUI(force: true)
+        if dismissedSettings { return }
+      }
       super.mouseUp(with: event)
     }
   }
