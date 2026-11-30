@@ -76,7 +76,8 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
        !main.interactiveMode.isActive, !main.liveText.isActive {
       if isWindowLoaded { window?.orderOut(nil) }
       if embeddedHost == nil {
-        let host = PlaybackSettingsHostingView(model: model)
+        let host = PlaybackSettingsHostingView(rootView: PlaybackSettingsView(model: model))
+        host.sizingOptions = []
         embeddedHost = host
         main.setQuickSettingsHost(host)
       }

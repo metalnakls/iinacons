@@ -173,7 +173,7 @@ final class PlaybackSettingsPanel: NSPanel {
     contentMaxSize = Self.maximumContentSize
     let content = NSView()
     contentView = content
-    let host = PlaybackSettingsHostingView(model: model)
+    let host = PlaybackSettingsHostingView(rootView: PlaybackSettingsView(model: model))
     host.sizingOptions = []
     host.translatesAutoresizingMaskIntoConstraints = false
     content.addSubview(host)
@@ -213,36 +213,7 @@ final class PlaybackSettingsPanel: NSPanel {
   }
 }
 
-/// An offscreen or newly opened AppKit panel can acquire its appearance after
-/// SwiftUI first resolves the environment. Keep the hosted controls in sync
-/// when the panel switches between Aqua and Dark Aqua.
-@MainActor
-final class PlaybackSettingsHostingView: NSHostingView<AnyView> {
-  private let model: PlaybackSettingsModel
-
-  init(model: PlaybackSettingsModel) {
-    self.model = model
-    super.init(rootView: AnyView(PlaybackSettingsView(model: model)))
-    updateColorScheme()
-  }
-
-  @available(*, unavailable)
-  required init(rootView: AnyView) { fatalError("Use init(model:)") }
-
-  @available(*, unavailable)
-  required init?(coder: NSCoder) { fatalError("Use init(model:)") }
-
-  override func viewDidChangeEffectiveAppearance() {
-    super.viewDidChangeEffectiveAppearance()
-    updateColorScheme()
-  }
-
-  private func updateColorScheme() {
-    let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-    rootView = AnyView(PlaybackSettingsView(model: model)
-      .environment(\.colorScheme, dark ? .dark : .light))
-  }
-}
+typealias PlaybackSettingsHostingView = NSHostingView<PlaybackSettingsView>
 
 struct PlaybackSettingsView: View {
   @ObservedObject var model: PlaybackSettingsModel

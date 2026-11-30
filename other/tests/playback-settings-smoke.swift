@@ -219,28 +219,29 @@ struct PlaybackSettingsSmoke {
       RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
       capture.contentView?.layoutSubtreeIfNeeded()
       let view = capture.contentView!
-      guard let host = allSubviews(view).compactMap({ $0 as? NSHostingView<AnyView> }).first else {
+      guard let host = allSubviews(view).compactMap({ $0 as? PlaybackSettingsHostingView }).first else {
         fatalError("Capture omitted the native SwiftUI host")
       }
       precondition(host.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == appearance,
                    "Capture host did not inherit \(name) appearance")
-      if let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        try bitmap.representation(using: .png, properties: [:])!.write(to:
-          URL(fileURLWithPath: "/tmp/yina-settings-\(name).png"))
+      model.setEditing(true)
+      model.imageBinding(0).wrappedValue = 17
+      for name in [NSAppearance.Name.accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
+                   .darkAqua, .aqua] {
+        capture.appearance = NSAppearance(named: name)
+        capture.contentView?.appearance = NSAppearance(named: name)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
+        capture.displayIfNeeded()
+        host.displayIfNeeded()
+        // macOS resolves contrast against the real accessibility preference. The
+        // enclosing native view is the reference even for an explicit test appearance.
+        let candidates: [NSAppearance.Name] = [.accessibilityHighContrastDarkAqua, .accessibilityHighContrastAqua, .darkAqua, .aqua]
+        precondition(host.effectiveAppearance.bestMatch(from: candidates) ==
+                     view.effectiveAppearance.bestMatch(from: candidates), "Controls diverged from native appearance")
+        model.receive(state)
+        precondition(model.snapshot.videoValues[0] == 17)
       }
-      capture.setContentSize(bounds.minimumContentSize)
-      if let scroll = findScroll(capture.contentView!) {
-        scroll.contentView.scroll(to: .zero)
-        scroll.reflectScrolledClipView(scroll.contentView)
-      }
-      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
-      capture.contentView?.layoutSubtreeIfNeeded()
-      if let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        try bitmap.representation(using: .png, properties: [:])!.write(to:
-          URL(fileURLWithPath: "/tmp/yina-settings-min-\(name).png"))
-      }
+      model.setEditing(false)
     }
     NSApp.appearance = nil
     model.receive(noMedia)
