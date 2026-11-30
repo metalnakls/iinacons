@@ -173,7 +173,7 @@ final class PlaybackSettingsModel: ObservableObject {
 
   var subtitleTimingDescription: String {
     let delay = snapshot.subtitleDelay
-    if abs(delay) < 0.05 { return "Original timing" }
+    if abs(delay) < 0.05 { return "0.0 s" }
     let seconds = abs(delay).formatted(.number.precision(.fractionLength(1)))
     return "\(seconds) s \(delay < 0 ? "earlier" : "later")"
   }

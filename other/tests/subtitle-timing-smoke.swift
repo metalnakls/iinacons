@@ -10,12 +10,12 @@ import SwiftUI
     state.hasMedia = true
     state.subtitleID = 1
     model.receive(state)
-    precondition(model.subtitleTimingDescription == "Original timing")
+    precondition(model.subtitleTimingDescription == "0.0 s")
     model.nudgeSubtitleDelay(-0.1)
     precondition(sent.last == -0.1 && model.subtitleTimingDescription.contains("earlier"),
                  "Earlier must advance the actual subtitle offset")
     model.nudgeSubtitleDelay(0.1)
-    precondition(sent.last == 0 && model.subtitleTimingDescription == "Original timing")
+    precondition(sent.last == 0 && model.subtitleTimingDescription == "0.0 s")
     model.subtitleDelayBinding().wrappedValue = 1.26
     precondition(sent.last == 1.3 && model.subtitleTimingDescription.contains("later"),
                  "Slider must delay subtitles in tenths of a second")
