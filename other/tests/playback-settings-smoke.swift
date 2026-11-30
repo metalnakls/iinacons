@@ -24,6 +24,12 @@ struct PlaybackSettingsSmoke {
     let model = PlaybackSettingsModel(styles: titles.enumerated().map {
       PlaybackSettingsStyle(id: $0.offset, title: $0.element, preview: sample)
     }, overrides: [PlaybackSettingsChoice(id: 0, title: "No")])
+    for _ in 0..<40 { model.audioLevels.append(decibels: -20) }
+    model.audioLevels.append(decibels: -.infinity)
+    precondition(model.audioLevels.samples.count == 38 && model.audioLevels.samples.last == 0)
+    precondition(abs(model.audioLevels.samples[0] - 0.1) < 0.0001)
+    model.audioLevels.clear()
+    precondition(model.audioLevels.samples.isEmpty)
     var state = PlaybackSettingsSnapshot()
     state.hasMedia = true
     state.audioGains = [-3, -2, -1, 1, 2, 3, 4, 5, 6, 7]

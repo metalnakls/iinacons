@@ -1,6 +1,39 @@
 import AppKit
 import SwiftUI
 
+/// Recent RMS measurements from the active player's decoded audio.
+@MainActor final class PlaybackAudioLevels: ObservableObject {
+  @Published private(set) var samples: [Double] = []
+  static let count = 38
+
+  func append(decibels: Double) {
+    samples.append(min(1, pow(10, decibels / 20)))
+    if samples.count > Self.count { samples.removeFirst() }
+  }
+
+  func clear() {
+    if !samples.isEmpty { samples.removeAll() }
+  }
+}
+
+private struct PlaybackAudioWave: View {
+  @ObservedObject var levels: PlaybackAudioLevels
+
+  var body: some View {
+    Canvas { context, size in
+      var path = Path()
+      let first = PlaybackAudioLevels.count - levels.samples.count
+      for (index, level) in levels.samples.enumerated() where level > 0 {
+        let x = size.width * CGFloat(first + index) / CGFloat(PlaybackAudioLevels.count - 1)
+        let halfHeight = size.height * level / 2
+        path.move(to: CGPoint(x: x, y: size.height / 2 - halfHeight))
+        path.addLine(to: CGPoint(x: x, y: size.height / 2 + halfHeight))
+      }
+      context.stroke(path, with: .color(.cyan), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+    }.allowsHitTesting(false).accessibilityHidden(true)
+  }
+}
+
 enum PlaybackSettingsTrackKind: String { case video, audio, subtitles = "sub" }
 
 struct PlaybackSettingsChoice: Identifiable, Equatable {
@@ -68,6 +101,7 @@ enum PlaybackSettingsAction {
 final class PlaybackSettingsModel: ObservableObject {
   @Published var section = PlaybackSettingsTrackKind.video
   var dismiss: () -> Void = {}
+  let audioLevels = PlaybackAudioLevels()
   var subtitleRowMoved: (NSView) -> Void = { _ in }
   @Published var nativeSubtitlePositioned = false
   @Published var snapshot = PlaybackSettingsSnapshot()
@@ -582,6 +616,7 @@ struct PlaybackSettingsCards: View {
   private var equalizer: some View {
     bubble(GeometryReader { geometry in
       ZStack {
+        PlaybackAudioWave(levels: model.audioLevels)
         Canvas { context, size in
           func y(_ gain: Double) -> CGFloat { size.height / 2 - CGFloat(gain / 12) * size.height * 0.425 }
           let a = y(model.gain(0)), b = y(model.gain(1)), c = y(model.gain(2))
