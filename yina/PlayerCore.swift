@@ -2501,32 +2501,6 @@ class PlayerCore: NSObject {
     }
   }
 
-  private static let oscMeterLabel = "yina-osc-level"
-  private var oscMeterRequested = false
-  private var oscMeterInstalled = false
-  private var oscMeterChanging = false
-
-  func setOSCAudioMeter(_ enabled: Bool) {
-    oscMeterRequested = enabled
-    guard !oscMeterChanging, oscMeterInstalled != enabled, info.state.rawValue < PlayerState.shuttingDown.rawValue else { return }
-    oscMeterChanging = true
-    let label = "@" + Self.oscMeterLabel
-    let stats = "astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=RMS_level"
-    let command = enabled ? ["af", "add", label + ":lavfi=[" + stats + "]"] : ["af", "remove", label]
-    mpv.performOrdered([.command(command)]) { [weak self] status in
-      guard let self else { return }
-      oscMeterChanging = false
-      if status >= 0 { oscMeterInstalled = enabled }
-      if oscMeterRequested != enabled { setOSCAudioMeter(oscMeterRequested) }
-    }
-  }
-
-  func readOSCAudioLevel(_ completion: @escaping (Double?) -> Void) {
-    guard oscMeterInstalled, info.state == .playing else { completion(nil); return }
-    let key = "af-metadata/" + Self.oscMeterLabel + "/by-key/lavfi.astats.Overall.RMS_level"
-    mpv.getStringsAsync([key]) { completion($0[key].flatMap(Double.init)) }
-  }
-
   func setAudioEq(fromGains gains: [Double]) {
     let freqList = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
     guard gains.count == freqList.count, gains.allSatisfy({ $0.isFinite }) else { return }

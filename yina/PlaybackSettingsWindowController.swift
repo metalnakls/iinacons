@@ -21,9 +21,6 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
   private weak var player: PlayerCore?
   private var observations: [NSObjectProtocol] = []
   private var embeddedHost: OSCSettingsHost?
-  private var audioMeterTimer: Timer?
-  private var audioMeterGeneration = 0
-  private var levelReadPending = false
   private let preferences = Preference.Observer()
   private var audioDevices: [PlaybackSettingsAudioDevice] = []
   private var audioDevice = "auto"
@@ -80,10 +77,11 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
        !main.interactiveMode.isActive, !main.liveText.isActive {
       if isWindowLoaded { window?.orderOut(nil) }
       if embeddedHost == nil {
-        let host = main.mountedQuickSettingsHost ?? OSCSettingsHost(PlaybackSettingsCards(model: model))
+        let host = main.mountedQuickSettingsHost ?? OSCSettingsHost(PlaybackSettingsCards(model: model) { [controls = player.playbackControls] in
+          controls.button == .ready(.pause)
+        })
         embeddedHost = host
         main.setQuickSettingsHost(host)
-        updateAudioMeter()
       }
       main.window?.makeKeyAndOrderFront(nil)
     } else if embeddedHost == nil {
@@ -115,49 +113,12 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
   func windowWillClose(_ notification: Notification) { unbind() }
 
   private func unbind() {
-    stopAudioMeter()
     deviceRefreshGeneration &+= 1
     observations.forEach(NotificationCenter.default.removeObserver)
     observations.removeAll()
     model.setEditing(false)
     player = nil
     NotificationCenter.default.post(name: .yinaSidebarStatusChanged, object: nil)
-  }
-
-  private func stopAudioMeter() {
-    audioMeterTimer?.invalidate()
-    audioMeterTimer = nil
-    audioMeterGeneration += 1
-    levelReadPending = false
-    player?.setOSCAudioMeter(false)
-    model.audioLevels.clear()
-  }
-
-  private func updateAudioMeter() {
-    guard let player, embeddedHost != nil, player.info.state.loaded, (player.info.aid ?? 0) > 0,
-          ![Preference.Key.spdifAC3, .spdifDTS, .spdifDTSHD, .spdifEAC3, .spdifTRUEHD]
-            .contains(where: { Preference.bool(for: $0) }) else {
-      if audioMeterTimer != nil { stopAudioMeter() }
-      return
-    }
-    guard audioMeterTimer == nil else { return }
-    player.setOSCAudioMeter(true)
-    let generation = audioMeterGeneration
-    let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self, weak player] _ in
-      MainActor.assumeIsolated {
-        guard let self, let player, generation == self.audioMeterGeneration, !self.levelReadPending else { return }
-        if player.info.state == .paused { return }
-        self.levelReadPending = true
-        player.readOSCAudioLevel { [weak self] level in
-          guard let self, generation == audioMeterGeneration else { return }
-          levelReadPending = false
-          if let level, !level.isNaN { model.audioLevels.append(decibels: level) }
-          else { model.audioLevels.clear() }
-        }
-      }
-    }
-    audioMeterTimer = timer
-    RunLoop.main.add(timer, forMode: .common)
   }
 
   private func bind(to player: PlayerCore) {
@@ -179,7 +140,6 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
         observations.append(NotificationCenter.default.addObserver(forName: name, object: player, queue: .main) {
           [weak self] _ in
           MainActor.assumeIsolated {
-            if name == .yinaFileLoaded || name == .yinaAIDChanged { self?.stopAudioMeter() }
             self?.refresh()
             if name == .yinaFileLoaded { self?.refreshDevices() }
           }
@@ -224,7 +184,6 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     }
     snapshot.crop = info.unsureCrop
     model.receive(snapshot)
-    updateAudioMeter()
   }
 
   private func refreshDevices(selecting device: String? = nil) {

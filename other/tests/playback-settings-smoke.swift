@@ -2,6 +2,8 @@
 import AppKit
 import SwiftUI
 
+@Observable private final class TestTransport { var playing = false }
+
 @main
 struct PlaybackSettingsSmoke {
   @MainActor static func main() throws {
@@ -18,22 +20,20 @@ struct PlaybackSettingsSmoke {
     let model = PlaybackSettingsModel(styles: titles.enumerated().map {
       PlaybackSettingsStyle(id: $0.offset, title: $0.element)
     }, overrides: [PlaybackSettingsChoice(id: 0, title: "No")])
-    for _ in 0..<40 { model.audioLevels.append(decibels: -20) }
-    model.audioLevels.append(decibels: -.infinity)
-    precondition(model.audioLevels.samples.count == 38 && model.audioLevels.samples.last == 0)
-    precondition(abs(model.audioLevels.samples[0] - 0.1) < 0.0001)
-    func visibleBars() -> Int {
-      let wave = PlaybackAudioWave(levels: model.audioLevels).frame(width: 199, height: 70)
-      guard let image = ImageRenderer(content: wave).cgImage else { fatalError("Missing waveform image") }
+    func dotPixels(at phase: Double) -> Set<Int> {
+      let dots = PlaybackAudioDots(phase: phase).frame(width: 199, height: 70)
+      guard let image = ImageRenderer(content: dots).cgImage else { fatalError("Missing dots") }
       let pixels = NSBitmapImageRep(cgImage: image)
-      return (0..<pixels.pixelsWide).filter {
-        (pixels.colorAt(x: $0, y: pixels.pixelsHigh / 2)?.alphaComponent ?? 0) > 0.5
-      }.count
+      var lit: Set<Int> = []
+      for x in 0..<pixels.pixelsWide {
+        for y in 0..<pixels.pixelsHigh where (pixels.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5 {
+          lit.insert(y * pixels.pixelsWide + x)
+        }
+      }
+      return lit
     }
-    precondition(visibleBars() > 38, "Decoded levels must draw visible bars")
-    model.audioLevels.clear()
-    precondition(visibleBars() == 0, "Empty history must clear the bars")
-    precondition(model.audioLevels.samples.isEmpty)
+    let first = dotPixels(at: 0), second = dotPixels(at: 0.25)
+    precondition(!first.subtracting(second).isEmpty && !second.subtracting(first).isEmpty)
     var state = PlaybackSettingsSnapshot()
     state.hasMedia = true
     state.audioGains = [-3, -2, -1, 1, 2, 3, 4, 5, 6, 7]
@@ -81,7 +81,10 @@ struct PlaybackSettingsSmoke {
     // Exercise the production card's row measurement in an unshown player-sized window.
     let playerWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 720),
                                 styleMask: [.borderless], backing: .buffered, defer: false)
-    let cardHost = NSHostingView(rootView: PlaybackSettingsCards(model: model))
+    let transport = TestTransport()
+    state.audioID = 1
+    model.receive(state)
+    let cardHost = NSHostingView(rootView: PlaybackSettingsCards(model: model, isPlaying: { transport.playing }))
     cardHost.frame = NSRect(x: 150, y: 40, width: 600, height: 540)
     playerWindow.contentView!.addSubview(cardHost)
     cardHost.layoutSubtreeIfNeeded()
@@ -101,6 +104,43 @@ struct PlaybackSettingsSmoke {
         precondition(cardHost.bounds.contains(list.convert(list.bounds, to: cardHost)), "Track list clipped")
       }
     }
+    func renderedGrid() -> (dots: Set<Int>, bottomInset: CGFloat) {
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.12))
+      cardHost.layoutSubtreeIfNeeded()
+      let area = cardHost.bounds
+      let bitmap = cardHost.bitmapImageRepForCachingDisplay(in: area)!
+      cardHost.cacheDisplay(in: area, to: bitmap)
+      let width = bitmap.pixelsWide, height = bitmap.pixelsHigh
+      var bytes = [UInt8](repeating: 0, count: width * height * 4)
+      bytes.withUnsafeMutableBytes { pixels in
+        let context = CGContext(data: pixels.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.draw(bitmap.cgImage!, in: CGRect(x: 0, y: 0, width: width, height: height))
+      }
+      var dots = Set<Int>()
+      var bottom = height
+      for y in 0..<height {
+        for x in 0..<width {
+          let offset = 4 * (y * width + x)
+          guard bytes[offset + 3] > 127 else { continue }
+          bottom = min(bottom, height - 1 - y)
+          let red = Int(bytes[offset])
+          if x < width / 2 && Int(bytes[offset + 2]) > red + 40 && Int(bytes[offset + 1]) > red + 25 {
+            dots.insert(y * width + x)
+          }
+        }
+      }
+      return (dots, CGFloat(bottom) * area.height / CGFloat(height))
+    }
+    let paused = renderedGrid()
+    transport.playing = true
+    let playing = renderedGrid(), later = renderedGrid()
+    transport.playing = false
+    let stopped = renderedGrid()
+    print("grid pixels paused=\(paused.dots.count) playing=\(playing.dots.count) later=\(later.dots.count) stopped=\(stopped.dots.count) inset=\(paused.bottomInset)")
+    precondition(playing.dots != later.dots && playing.dots.count > paused.dots.count)
+    precondition(stopped.dots == paused.dots && paused.bottomInset >= 8)
     precondition(!playerWindow.isVisible, "The geometry check must not show a window")
     playerWindow.close()
 
