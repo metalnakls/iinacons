@@ -6,6 +6,7 @@ enum PlaybackSettingsTrackKind: String { case video, audio, subtitles = "sub" }
 struct PlaybackSettingsChoice: Identifiable, Equatable {
   let id: Int
   let title: String
+  var locale = ""
 }
 
 struct PlaybackSettingsAudioDevice: Identifiable, Equatable {
@@ -43,6 +44,10 @@ struct PlaybackSettingsSnapshot: Equatable {
   var subtitleDelay = 0.0
   var subtitleVisible = true
   var imageSubtitles = false
+  var hdrEnabled = false
+  var hdrAvailable = false
+  var hdrHeadroom: CGFloat = 1
+  var crop = "None"
 }
 
 enum PlaybackSettingsAction {
@@ -51,7 +56,7 @@ enum PlaybackSettingsAction {
   case style(Int), subtitleOverride(Int), subtitleVisibility(Bool)
   case externalAudio, externalSubtitles, onlineSubtitles
   case audioDevice(String)
-  case subtitleDelay(Double)
+  case subtitleDelay(Double), toggleHDR
 }
 
 @MainActor
@@ -442,5 +447,188 @@ struct PlaybackSettingsView: View {
       }
     }
     .disabled(!model.snapshot.hasMedia || tracks.isEmpty)
+  }
+}
+
+
+/// The same card layout is used by every embedded OSC location.
+struct PlaybackSettingsCards: View {
+  @ObservedObject var model: PlaybackSettingsModel
+  @State private var cropOpen = false
+  @State private var equalizerDragStart: [Int: Double] = [:]
+  private let cardWidth: CGFloat = 198.8
+
+  private func bubble<Content: View>(_ content: Content) -> some View {
+    content.glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24))
+  }
+
+  private func trackCard(_ title: String, kind: PlaybackSettingsTrackKind,
+                         tracks: [PlaybackSettingsChoice], selected: Int,
+                         height: CGFloat = 138) -> some View {
+    bubble(
+      ZStack(alignment: .topLeading) {
+        ScrollView {
+          VStack(spacing: 4) {
+            ForEach(tracks) { track in
+              Button { model.perform(.track(kind, track.id)) } label: {
+                HStack(spacing: 8) {
+                  if !track.locale.isEmpty { Text(track.locale).frame(width: 20) }
+                  Text(track.title).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8).frame(height: 24)
+                    .background(track.id == selected ? Color.white.opacity(0.25) : .clear,
+                                in: RoundedRectangle(cornerRadius: 6))
+                }.contentShape(Rectangle())
+              }
+              .buttonStyle(.plain)
+              .disabled(kind == .subtitles && track.id == model.snapshot.secondarySubtitleID)
+              .accessibilityAddTraits(track.id == selected ? .isSelected : [])
+            }
+          }.padding(.horizontal, 12).padding(.top, 35).padding(.bottom, 12)
+        }.scrollIndicators(.hidden).scrollEdgeEffectStyle(.soft, for: .all)
+        HStack {
+          Text(title)
+          Spacer()
+          if kind == .video {
+            Button { cropOpen.toggle() } label: { Image(systemName: "crop") }
+              .buttonStyle(.plain).accessibilityLabel("Crop")
+              .popover(isPresented: $cropOpen, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 0) {
+                  ForEach(["None", "16:9", "4:3", "1:1", "2.35:1"], id: \.self) { ratio in
+                    Button { model.perform(.crop(ratio)); cropOpen = false } label: {
+                      HStack { Text(ratio); Spacer(); if model.snapshot.crop == ratio { Image(systemName: "checkmark") } }
+                        .frame(width: 100, height: 24).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                  }
+                }.padding(8)
+              }
+          }
+        }.padding(.horizontal, 12).padding(.top, 8)
+      }
+      .frame(width: cardWidth, height: height)
+      .clipShape(RoundedRectangle(cornerRadius: 24))
+    )
+  }
+
+  private func neutralSlider(_ title: String, symbol: String, index: Int) -> some View {
+    let value = model.imageBinding(index)
+    let snapped = Binding<Double>(get: { value.wrappedValue }, set: { newValue in
+      let next = abs(newValue) <= 5 ? 0 : newValue.rounded()
+      if value.wrappedValue != 0 && next == 0 {
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+      }
+      value.wrappedValue = next
+    })
+    return bubble(VStack(alignment: .leading, spacing: 8) {
+      HStack { Text(title); Spacer(); Text(String(Int(model.snapshot.videoValues[index]))).monospacedDigit().foregroundStyle(.secondary) }
+      HStack(spacing: 8) {
+        Image(systemName: symbol).frame(width: 24)
+        Slider(value: snapped, in: -100...100, step: 1, onEditingChanged: model.setEditing)
+          .tint(.white).controlSize(.small).accessibilityLabel(title)
+          .overlay(Rectangle().fill(.white.opacity(0.7)).frame(width: 1, height: 9).allowsHitTesting(false))
+          .contextMenu { Button("Reset to Default") { model.imageBinding(index).wrappedValue = 0 } }
+      }.frame(height: 18)
+    }.padding(12).frame(width: cardWidth, height: 66))
+  }
+
+  private var subtitlePreview: some View {
+    let style = model.styles.first { $0.id == model.snapshot.subtitleStyle }
+    return HStack(spacing: 8) {
+      Button { model.cycleSubtitleStyle(-1) } label: { Image(systemName: "chevron.left").frame(width: 24, height: 30).contentShape(Rectangle()) }
+        .accessibilityLabel("Previous subtitle style")
+      Text(model.subtitlePreviewText)
+        .font(.custom(style?.fontName ?? "Helvetica", size: 20).weight(style?.bold == true ? .bold : .regular))
+        .foregroundStyle(Color(nsColor: style?.color ?? .white))
+        .padding(.horizontal, style?.opaqueBackground == true ? 4 : 0)
+        .background(style?.opaqueBackground == true ? Color.black : Color.clear)
+        .shadow(color: .black, radius: 1)
+        .lineLimit(2).multilineTextAlignment(.center)
+        .accessibilityLabel("Subtitle preview")
+      Button { model.cycleSubtitleStyle(1) } label: { Image(systemName: "chevron.right").frame(width: 24, height: 30).contentShape(Rectangle()) }
+        .accessibilityLabel("Next subtitle style")
+    }.buttonStyle(.plain).frame(height: 44).disabled(model.snapshot.imageSubtitles)
+  }
+
+  private var timing: some View {
+    bubble(VStack(alignment: .leading, spacing: 8) {
+      HStack { Text("Subtitle timing"); Spacer(); Text(model.subtitleTimingDescription).monospacedDigit().foregroundStyle(.secondary) }
+      HStack(spacing: 8) {
+        Button { model.nudgeSubtitleDelay(-0.1) } label: { Image(systemName: "arrow.left") }
+        Slider(value: model.subtitleDelayBinding(), in: model.subtitleTimingRange, step: 0.1,
+               onEditingChanged: model.setEditing).tint(.white).controlSize(.small)
+          .accessibilityLabel("Subtitle timing").accessibilityValue(model.subtitleTimingDescription)
+        Button { model.nudgeSubtitleDelay(0.1) } label: { Image(systemName: "arrow.right") }
+      }.buttonStyle(.plain).frame(height: 18)
+    }.padding(12).frame(width: 405.6, height: 66))
+  }
+
+  private var equalizer: some View {
+    bubble(GeometryReader { geometry in
+      ZStack {
+        Canvas { context, size in
+          func y(_ gain: Double) -> CGFloat { size.height / 2 - CGFloat(gain / 12) * size.height * 0.425 }
+          let a = y(model.gain(0)), b = y(model.gain(1)), c = y(model.gain(2))
+          var line = Path()
+          line.move(to: CGPoint(x: 0, y: a))
+          line.addCurve(to: CGPoint(x: size.width / 2, y: b), control1: CGPoint(x: size.width * 0.2, y: a), control2: CGPoint(x: size.width * 0.3, y: b))
+          line.addCurve(to: CGPoint(x: size.width, y: c), control1: CGPoint(x: size.width * 0.7, y: b), control2: CGPoint(x: size.width * 0.8, y: c))
+          context.stroke(line, with: .linearGradient(Gradient(colors: [.green, .yellow]), startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)), lineWidth: 2)
+        }.allowsHitTesting(false)
+        HStack(spacing: 0) {
+          ForEach(0..<3) { band in
+            Color.clear.contentShape(Rectangle())
+              .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                let start = equalizerDragStart[band] ?? model.gain(band)
+                if equalizerDragStart[band] == nil { equalizerDragStart[band] = start; model.setEditing(true) }
+                let delta = Double(value.translation.height / max(geometry.size.height, 1)) * 24
+                model.gainBinding(band).wrappedValue = min(max(start - delta, -12), 12)
+              }.onEnded { _ in equalizerDragStart[band] = nil; model.setEditing(false) })
+              .simultaneousGesture(TapGesture(count: 2).onEnded { model.gainBinding(band).wrappedValue = 0 })
+              .accessibilityLabel(["Bass", "Mid", "Treble"][band])
+              .accessibilityValue("\(Int(model.gain(band))) decibels")
+          }
+        }
+      }
+    }.frame(width: cardWidth, height: 70).frame(width: cardWidth, height: 138))
+  }
+
+  var body: some View {
+    ScrollView {
+      VStack(spacing: 8) {
+        subtitlePreview
+        timing
+        HStack(alignment: .top, spacing: 8) {
+          VStack(spacing: 6) {
+            trackCard("Subtitle", kind: .subtitles, tracks: model.snapshot.subtitleTracks, selected: model.snapshot.subtitleID)
+            bubble(Button { model.perform(.toggleHDR) } label: {
+              HStack(spacing: 8) {
+                Image(systemName: model.snapshot.hdrEnabled ? "sun.max.fill" : "sun.max")
+                  .font(.system(size: 18, weight: .semibold))
+                  .foregroundStyle(model.snapshot.hdrEnabled ? Color.cyan : Color.gray)
+                  .frame(width: 40, height: 40)
+                  .background(model.snapshot.hdrEnabled
+                              ? Color(nsColor: NSColor(red: 1, green: 1, blue: 1, alpha: 1,
+                                                       linearExposure: model.snapshot.hdrHeadroom))
+                              : Color.white.opacity(0.3), in: Circle())
+                  .overlay(Circle().strokeBorder(.white, lineWidth: 1))
+                VStack(alignment: .leading, spacing: 1) { Text("HDR"); Text(model.snapshot.hdrEnabled ? "On" : "Off").foregroundStyle(.secondary) }
+                Spacer(minLength: 0)
+              }.padding(12).frame(width: cardWidth, height: 66).contentShape(Rectangle())
+            }.buttonStyle(.plain).disabled(!model.snapshot.hdrAvailable))
+          }
+          VStack(spacing: 6) {
+            trackCard("Audio", kind: .audio, tracks: model.snapshot.audioTracks, selected: model.snapshot.audioID)
+            trackCard("Video", kind: .video, tracks: model.snapshot.videoTracks, selected: model.snapshot.videoID, height: 69)
+          }
+        }
+        HStack(alignment: .top, spacing: 8) {
+          VStack(spacing: 6) { equalizer; neutralSlider("Saturation", symbol: "drop.fill", index: 2) }
+          VStack(spacing: 6) {
+            neutralSlider("Brightness", symbol: "sun.max", index: 0)
+            neutralSlider("Contrast", symbol: "circle.lefthalf.filled", index: 1)
+            neutralSlider("Gamma", symbol: "chart.xyaxis.line", index: 3)
+          }
+        }
+      }.font(.system(size: 12)).foregroundStyle(.white).frame(maxWidth: .infinity).padding(.vertical, 8)
+    }.scrollIndicators(.automatic)
   }
 }

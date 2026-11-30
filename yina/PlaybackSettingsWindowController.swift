@@ -80,7 +80,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
        !main.interactiveMode.isActive, !main.liveText.isActive {
       if isWindowLoaded { window?.orderOut(nil) }
       if embeddedHost == nil {
-        let host = PlaybackSettingsHostingView(rootView: PlaybackSettingsView(model: model))
+        let host = NSHostingView(rootView: PlaybackSettingsCards(model: model))
         host.sizingOptions = []
         embeddedHost = host
         main.setQuickSettingsHost(host)
@@ -134,7 +134,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
       let names: [Notification.Name] = [
         .yinaTracklistChanged, .yinaVIDChanged, .yinaAIDChanged, .yinaSIDChanged,
         .yinaVideoEqualizerChanged, .yinaAFChanged, .yinaSubVisibilityChanged, .yinaSubDelayChanged,
-        .yinaSubtitleTextChanged,
+        .yinaSubtitleTextChanged, .yinaHDRChanged,
         .yinaFileLoaded, .yinaPlayerStopped, .yinaPlayerShutdown,
       ]
       for name in names {
@@ -155,7 +155,10 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     guard let player else { return }
     let info = player.info
     func tracks(_ kind: MPVTrack.TrackType) -> [PlaybackSettingsChoice] {
-      info.trackList(kind).map { PlaybackSettingsChoice(id: $0.id, title: $0.readableTitle) }
+      info.trackList(kind).map { track in
+        PlaybackSettingsChoice(id: track.id, title: track.readableString(includingLanguage: false),
+                               locale: track.lang.flatMap { $0 == "und" ? nil : $0.uppercased() } ?? "")
+      }
     }
     var snapshot = PlaybackSettingsSnapshot()
     snapshot.hasMedia = info.state.active
@@ -176,6 +179,12 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     snapshot.subtitleDelay = info.subDelay
     snapshot.subtitleVisible = info.isSubVisible
     snapshot.imageSubtitles = info.currentTrack(.sub)?.isImageSub == true
+    snapshot.hdrEnabled = info.hdrEnabled
+    snapshot.hdrAvailable = info.state.loaded && info.sourceIsHDR && info.hdrAvailable && (info.vid ?? 0) > 0
+    if info.hdrEnabled && !ProcessInfo.processInfo.isLowPowerModeEnabled {
+      snapshot.hdrHeadroom = max(1, player.mainWindow.window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1)
+    }
+    snapshot.crop = info.unsureCrop
     model.receive(snapshot)
   }
 
@@ -233,6 +242,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
       player.setCrop(fromString: ratio)
     case .audioDevice(let device): refreshDevices(selecting: device)
     case .subtitleDelay(let delay): player.setSubDelay(delay)
+    case .toggleHDR: player.mainWindow.menuActionHandler.menuToggleHDR(.dummy)
     case .onlineSubtitles:
       player.mainWindow.menuActionHandler.menuFindOnlineSub(.dummy)
     case .externalAudio: loadExternalFile(audio: true, player: player)
