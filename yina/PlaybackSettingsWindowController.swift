@@ -357,8 +357,8 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     snapshot.subtitleVisible = info.isSubVisible
     snapshot.imageSubtitles = info.currentTrack(.sub)?.isImageSub == true
     snapshot.subtitleCodec = info.currentTrack(.sub)?.codec
-    snapshot.hdrEnabled = info.hdrEnabled
-    snapshot.hdrAvailable = info.state.loaded && info.sourceIsHDR && info.hdrAvailable && (info.vid ?? 0) > 0
+    snapshot.hdrAvailable = player.mainWindow.menuActionHandler?.canToggleHDR == true
+    snapshot.hdrEnabled = snapshot.hdrAvailable && info.hdrEnabled
     if info.hdrEnabled && !ProcessInfo.processInfo.isLowPowerModeEnabled {
       snapshot.hdrHeadroom = max(1, player.mainWindow.window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1)
     }

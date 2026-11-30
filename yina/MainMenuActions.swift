@@ -29,9 +29,9 @@ class MainMenuActionHandler: NSResponder, NSMenuItemValidation {
     player.refreshEdrMode()
   }
 
-  private var canToggleHDR: Bool {
+  var canToggleHDR: Bool {
     let info = player.info
-    return info.state.loaded && info.sourceIsHDR && info.hdrAvailable && (info.vid ?? 0) > 0
+    return info.state.loaded && info.hdrAvailable && (info.vid ?? 0) > 0
   }
 
   @objc func menuShowInspector(_ sender: AnyObject) {

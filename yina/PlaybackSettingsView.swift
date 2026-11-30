@@ -655,17 +655,18 @@ struct PlaybackSettingsCards: View {
             HStack(spacing: 8) {
               Image(systemName: model.snapshot.hdrEnabled ? "sun.max.fill" : "sun.max")
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(model.snapshot.hdrEnabled ? Color.cyan : Color.gray)
+                .foregroundStyle(model.snapshot.hdrEnabled ? Color.cyan : Color.white)
                 .frame(width: 40, height: 40)
                 .background(model.snapshot.hdrEnabled
                             ? Color(nsColor: NSColor(red: 1, green: 1, blue: 1, alpha: 1,
                                                      linearExposure: model.snapshot.hdrHeadroom))
                             : Color.white.opacity(0.3), in: Circle())
                 .overlay(Circle().strokeBorder(.white, lineWidth: 1))
-              VStack(alignment: .leading, spacing: 1) { Text("HDR"); Text(!model.snapshot.hdrAvailable ? "Unavailable" : (model.snapshot.hdrEnabled ? "On" : "Off")).foregroundStyle(.secondary) }
+              VStack(alignment: .leading, spacing: 1) { Text("HDR"); Text(!model.snapshot.hdrAvailable ? "Unavailable" : (model.snapshot.hdrEnabled ? "On" : "Off")).foregroundStyle(.white) }
               Spacer(minLength: 0)
             }.padding(12).frame(width: cardWidth, height: 66).contentShape(Rectangle())
-          }.buttonStyle(.plain).disabled(!model.snapshot.hdrAvailable))
+          }.buttonStyle(HDRButtonStyle()).disabled(!model.snapshot.hdrAvailable)
+            .allowedDynamicRange(model.snapshot.hdrHeadroom > 1 ? .high : .standard))
         }
         VStack(spacing: 6) {
           trackCard("Audio", kind: .audio, tracks: model.snapshot.audioTracks, selected: model.snapshot.audioID)
@@ -696,6 +697,12 @@ struct PlaybackSettingsCards: View {
         .scaleEffect(scale, anchor: .bottom)
         .frame(width: viewport.size.width, height: viewport.size.height, alignment: .bottom)
     }
+  }
+}
+
+private struct HDRButtonStyle: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.opacity(configuration.isPressed ? 0.8 : 1)
   }
 }
 
