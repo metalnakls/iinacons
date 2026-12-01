@@ -217,7 +217,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
   // MARK: - App Delegate
 
   func applicationWillFinishLaunching(_ notification: Notification) {
-    resumeOnLaunch = NSEvent.modifierFlags.contains(.option)
+    resumeOnLaunch = NSEvent.modifierFlags.contains(.command)
     // Must setup preferences before logging so log level is set correctly.
     IdentityMigration.shared.migrateLegacyIdentityIfNeeded()
     registerUserDefaultValues()
@@ -812,7 +812,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     guard !isTerminating else { return false }
     guard !flag else { return true }
     Logger.log("Handle reopen")
-    showWelcomeWindow(checkingForUpdatedData: true, resumingLatest: NSEvent.modifierFlags.contains(.option))
+    showWelcomeWindow(checkingForUpdatedData: true, resumingLatest: NSEvent.modifierFlags.contains(.command))
     return true
   }
 
