@@ -2,9 +2,7 @@ import AppKit
 import SwiftUI
 
 final class AboutWindowController: NSWindowController {
-  convenience init() { self.init(iconBundle: .main) }
-
-  convenience init(iconBundle: Bundle) {
+  convenience init() {
     let window = CommonWindow(contentRect: NSRect(x: 0, y: 0, width: 292, height: 260),
                               styleMask: [.titled, .closable, .fullSizeContentView],
                               backing: .buffered, defer: false, usesUnifiedToolbar: true)
@@ -22,12 +20,7 @@ final class AboutWindowController: NSWindowController {
     let glass = NSGlassEffectView()
     glass.style = .regular
     glass.cornerRadius = 24
-    let name = iconBundle.object(forInfoDictionaryKey: "CFBundleIconName") as? String ?? "AppIcon"
-    let source = iconBundle.image(forResource: name) ?? NSApp.applicationIconImage!
-    var rect = CGRect(x: 0, y: 0, width: 512, height: 512)
-    let artwork = source.cgImage(forProposedRect: &rect, context: nil, hints: nil)
-    let icon = artwork.map { NSImage(cgImage: $0, size: NSSize(width: 256, height: 256)) } ?? source
-    let content = NSHostingView(rootView: AboutWindowView(icon: icon, version: InfoDictionary.shared.version.0))
+    let content = NSHostingView(rootView: AboutWindowView(version: InfoDictionary.shared.version.0))
     content.safeAreaRegions = []
     glass.contentView = content
     window.contentView = glass
@@ -37,13 +30,11 @@ final class AboutWindowController: NSWindowController {
 }
 
 private struct AboutWindowView: View {
-  let icon: NSImage
   let version: String
 
   var body: some View {
     VStack(spacing: 0) {
-      Image(nsImage: icon)
-        .resizable().interpolation(.high).scaledToFit().frame(width: 92, height: 92)
+      AboutIcon().frame(width: 92, height: 92)
         .accessibilityHidden(true)
       Text("yina").font(.system(size: 28, weight: .semibold)).padding(.top, 8)
       Text(verbatim: version).font(.subheadline).foregroundStyle(.secondary).padding(.top, 3)
@@ -53,4 +44,33 @@ private struct AboutWindowView: View {
     .padding(.top, 12)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
+}
+
+private struct AboutIcon: NSViewRepresentable {
+  final class IconView: NSImageView {
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      refreshIcon()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+      super.viewDidChangeEffectiveAppearance()
+      refreshIcon()
+    }
+
+    func refreshIcon() {
+      let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+      image = Bundle.main.image(forResource: dark ? "AboutIcon-Dark" : "AboutIcon-Default")
+    }
+  }
+
+  func makeNSView(context: Context) -> IconView {
+    let view = IconView()
+    view.imageScaling = .scaleProportionallyUpOrDown
+    view.setAccessibilityElement(false)
+    view.refreshIcon()
+    return view
+  }
+
+  func updateNSView(_ view: IconView, context: Context) {}
 }

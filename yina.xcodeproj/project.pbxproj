@@ -1745,6 +1745,7 @@
 				84EB1ED21D2F51D3004FA5A1 /* Sources */,
 				84EB1ED31D2F51D3004FA5A1 /* Frameworks */,
 				84EB1ED41D2F51D3004FA5A1 /* Resources */,
+				A81AB0010000000000000001 /* Render About Icon */,
 				84817C991DBDF57C00CC2279 /* Copy Dylibs */,
 				84B1CE561F98CAE300994D63 /* Copy Dylib Symlinks */,
 				84817CE81DBE2E3200CC2279 /* Copy Lua Scripts */,
@@ -1906,6 +1907,26 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		A81AB0010000000000000001 /* Render About Icon */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = (
+				"$(SRCROOT)/yina/AppIcon.icon/icon.json",
+				"$(SRCROOT)/yina/AppIcon.icon/Assets",
+				"$(SRCROOT)/yina/AppIcon.icon/Assets/Big.svg",
+				"$(SRCROOT)/yina/AppIcon.icon/Assets/Medium.svg",
+				"$(SRCROOT)/yina/AppIcon.icon/Assets/Small.svg",
+			);
+			name = "Render About Icon";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AboutIcon-Default.png",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AboutIcon-Dark.png",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "set -eu\nrenderer=\"${DEVELOPER_DIR}/../Applications/Icon Composer.app/Contents/Executables/ictool\"\nfor variant in Default Dark; do\n  \"$renderer\" \"$SRCROOT/yina/AppIcon.icon\" --export-image --output-file \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/AboutIcon-$variant.png\" --platform macOS --rendition \"$variant\" --width 256 --height 256 --scale 2\ndone\n";
+		};
 		51728768291B6F30009E6EC1 /* Write Info.h */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
