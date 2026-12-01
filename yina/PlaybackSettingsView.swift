@@ -633,7 +633,6 @@ private struct SettingsColumn<Content: View>: View {
 
 private struct SubtitleStyleArrow: NSViewRepresentable {
   let previous: Bool
-  let tint: NSColor
   let action: () -> Void
 
   final class Arrow: NSButton {
@@ -665,12 +664,6 @@ private struct SubtitleStyleArrow: NSViewRepresentable {
     button.title = ""
     button.target = button
     button.action = #selector(Arrow.pressed)
-    let arrow = NSImageView(image: NSImage(systemSymbolName: previous ? "chevron.left" : "chevron.right", accessibilityDescription: nil)!)
-    arrow.translatesAutoresizingMaskIntoConstraints = false
-    button.addSubview(arrow)
-    NSLayoutConstraint.activate([arrow.centerYAnchor.constraint(equalTo: button.centerYAnchor),
-      previous ? arrow.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -8)
-               : arrow.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 8)])
     button.setAccessibilityLabel(previous ? "Previous subtitle style" : "Next subtitle style")
     button.setAccessibilityIdentifier(previous ? "PreviousSubtitleStyle" : "NextSubtitleStyle")
     return button
@@ -678,7 +671,6 @@ private struct SubtitleStyleArrow: NSViewRepresentable {
 
   func updateNSView(_ button: Arrow, context: Context) {
     button.activate = action
-    (button.subviews.first { $0 is NSImageView } as? NSImageView)?.contentTintColor = tint
   }
 }
 
@@ -866,7 +858,9 @@ struct PlaybackSettingsCards: View {
   private let edgeInset: CGFloat = 24
 
   private func subtitleControls(in viewport: CGSize, scale: CGFloat, compact: Bool = false) -> some View {
-    let cue = model.snapshot.settingsCue.frame(in: viewport)
+    let layout = model.snapshot.settingsCue
+    let cue = layout.frame(in: viewport)
+    let glyphSize = min(36 * scale, max(18 * scale, layout.size * layout.videoRect(in: viewport).height / 720 * 0.7))
     let targetHeight = 66 * scale
     let arrowY = min(max(cue.midY, targetHeight / 2), viewport.height - targetHeight / 2)
     let arrowWidth = min(cardWidth * scale, viewport.width / 3)
@@ -885,10 +879,16 @@ struct PlaybackSettingsCards: View {
           let inner = previous ? min(max(cue.minX, 32 * scale), viewport.width)
                                : max(min(cue.maxX, viewport.width - 32 * scale), 0)
           let width = min(arrowWidth, previous ? inner : viewport.width - inner)
-          SubtitleStyleArrow(previous: previous, tint: NSColor(foreground)) {
+          SubtitleStyleArrow(previous: previous) {
             model.cycleSubtitleStyle(previous ? -1 : 1)
           }
           .frame(width: width, height: targetHeight)
+          .overlay(alignment: previous ? .trailing : .leading) {
+            AdjustmentGlyph(symbol: previous ? "chevron.left" : "chevron.right", headroom: displayHeadroom())
+              .font(.system(size: glyphSize, weight: .medium))
+              .padding(.horizontal, 8 * scale)
+              .allowsHitTesting(false)
+          }
           .position(x: inner + (previous ? -width : width) / 2, y: arrowY)
         }
       }

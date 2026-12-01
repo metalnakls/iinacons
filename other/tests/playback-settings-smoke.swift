@@ -16,12 +16,12 @@ struct PlaybackSettingsSmoke {
     precondition(!NSScreen.screens.isEmpty,
                  "Run this native panel fixture with WindowServer access; restoration checks require a display")
     NSApp.appearance = NSAppearance(named: darkRender ? .darkAqua : .aqua)
-    for name in ["drop.fill", "chart.xyaxis.line", "sun.max.fill"] {
+    for name in ["drop.fill", "chart.xyaxis.line", "sun.max.fill", "chevron.left", "chevron.right", "arrow.left", "arrow.right"] {
       for headroom: CGFloat in [1, 4] {
         let badge = name == "sun.max.fill"
         let content = Group {
           if badge { PlaybackHDRBadge(enabled: true, headroom: headroom) }
-          else { AdjustmentGlyph(symbol: name, headroom: headroom).font(.system(size: 12)) }
+          else { AdjustmentGlyph(symbol: name, headroom: headroom).font(.system(size: name.contains("arrow") || name.contains("chevron") ? 24 : 12)) }
         }.frame(width: 40, height: 40).environment(\.colorScheme, darkRender ? .dark : .light)
         let renderer = ImageRenderer(content: content)
         renderer.allowedDynamicRange = .high
