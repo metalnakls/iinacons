@@ -1512,6 +1512,10 @@ class MainWindowController: PlayerWindowController {
       mousePosRelatedToWindow = nil
       return
     }
+    if let settings = quickSettingsHost, event.inAnyOf([settings.view]) {
+      mousePosRelatedToWindow = nil
+      return
+    }
     // do nothing if it's related to floating OSC
     guard !oscFloatingView.isDragging else { return }
     mousePosRelatedToWindow = event.locationInWindow
@@ -1555,6 +1559,7 @@ class MainWindowController: PlayerWindowController {
     }
     workaroundCursorDefect()
     mousePosRelatedToWindow = nil
+    if let settings = quickSettingsHost, !isDragging, event.inAnyOf([settings.view]) { return }
     if isDragging {
       // if it's a mouseup after dragging window
       isDragging = false

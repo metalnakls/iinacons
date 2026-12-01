@@ -196,6 +196,18 @@ struct PlaybackSettingsSmoke {
     nextStyle.mouseDown(with: clickEvent(.leftMouseDown))
     nextStyle.mouseUp(with: clickEvent(.leftMouseUp))
     precondition(cycled && outsideClicks == 0, "Clicking the transparent target must cycle the style and keep settings open")
+    func hit(inHost point: CGPoint) -> NSView? {
+      let root = playerWindow.contentView!
+      return root.hitTest(cardHost.convert(point, to: root))
+    }
+    guard let exposedVideo = hit(inHost: CGPoint(x: 450, y: 120)) as? SettingsVideoBackground.Background else {
+      fatalError("Exposed video must own the window drag")
+    }
+    exposedVideo.mouseDown(with: clickEvent(.leftMouseDown))
+    exposedVideo.mouseUp(with: clickEvent(.leftMouseUp))
+    precondition(outsideClicks == 1)
+    precondition(hit(inHost: CGPoint(x: 810, y: 240)) !== exposedVideo,
+                 "Picture card sent its drag to the video")
     let trackScrolls = allSubviews(cardHost).compactMap { $0 as? NSScrollView }.filter {
       $0.horizontalScrollElasticity == .none && !$0.usesPredominantAxisScrolling
     }

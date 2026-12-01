@@ -710,6 +710,31 @@ private struct SubtitleStyleArrow: NSViewRepresentable {
   }
 }
 
+/// Only exposed video initiates a window drag. A click on the same surface dismisses settings.
+struct SettingsVideoBackground: NSViewRepresentable {
+  let dismiss: () -> Void
+
+  final class Background: NSView {
+    var dismiss: () -> Void = {}
+    private var start: NSPoint?
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func mouseDown(with event: NSEvent) { start = event.locationInWindow }
+    override func mouseDragged(with event: NSEvent) {
+      guard let start, hypot(event.locationInWindow.x - start.x, event.locationInWindow.y - start.y) > 3 else { return }
+      self.start = nil
+      guard let window, !window.styleMask.contains(.fullScreen) else { return }
+      window.performDrag(with: event)
+    }
+    override func mouseUp(with event: NSEvent) {
+      if start != nil { dismiss() }
+      start = nil
+    }
+  }
+
+  func makeNSView(context: Context) -> Background { Background() }
+  func updateNSView(_ view: Background, context: Context) { view.dismiss = dismiss }
+}
+
 struct PlaybackSettingsCards: View {
   @ObservedObject var model: PlaybackSettingsModel
   var expanded = true
@@ -724,8 +749,12 @@ struct PlaybackSettingsCards: View {
   @State private var equalizerDragStart: [Int: Double] = [:]
   private let cardWidth: CGFloat = 198.8
 
+  private var cardHitArea: some View {
+    Color.clear.contentShape(RoundedRectangle(cornerRadius: 24)).onTapGesture {}
+  }
+
   private func bubble<Content: View>(_ content: Content) -> some View {
-    content.glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24))
+    content.background { cardHitArea }.glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24))
   }
 
   private func trackCard(_ title: String, kind: PlaybackSettingsTrackKind,
@@ -815,7 +844,7 @@ struct PlaybackSettingsCards: View {
           .contextMenu { Button("Reset to Default") { model.imageBinding(index).wrappedValue = 0 } }
       }.frame(height: 18)
     }.padding(12).frame(width: cardWidth, height: 66)
-      .background { Color.clear.glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24)) }
+      .background { cardHitArea.glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24)) }
   }
 
   private func timingArrow(earlier: Bool) -> some View {
@@ -936,7 +965,7 @@ struct PlaybackSettingsCards: View {
       let scale = min(1, max(0.1, size.height - (compact ? 100 : 80)) / 440,
                       max(1, size.width - 2 * edgeInset) / cardWidth)
       ZStack {
-        if expanded { Color.clear.contentShape(Rectangle()).onTapGesture { dismissOutside() }.transition(.identity) }
+        if expanded { SettingsVideoBackground(dismiss: dismissOutside).transition(.identity) }
         if compact {
           VStack(spacing: 8) {
             if expanded {
