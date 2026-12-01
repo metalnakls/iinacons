@@ -1015,7 +1015,7 @@ class MainWindowController: PlayerWindowController {
   func addVideoViewToWindow() {
     if videoView.superview !== videoViewContainer {
       videoView.superview?.removeFromSuperview()
-      videoViewContainer.addSubview(videoView)
+      videoViewContainer.addSubview(videoView, positioned: .below, relativeTo: nil)
     }
     videoView.translatesAutoresizingMaskIntoConstraints = false
     if videoViewConstraints.isEmpty {
@@ -1175,22 +1175,11 @@ class MainWindowController: PlayerWindowController {
   var quickSettingsHost: OSCSettingsHost? { settingsExpansion.host }
 
   func setQuickSettingsHost(_ host: OSCSettingsHost?, animated: Bool = true) {
-    let stack: NSStackView
-    switch oscPosition {
-    case .floating: stack = oscFloatingView.settingsStack
-    case .bottom: stack = oscBottomView.settingsStack
-    case .top: stack = titleBarView.container
-    }
-    settingsExpansion.setHost(host, in: stack, atEnd: oscPosition == .top, viewport: videoViewContainer,
-                              maximumHeight: PlaybackSettingsPanel.minimumContentSize.height,
+    settingsExpansion.setHost(host, in: videoViewContainer,
                               animated: animated && !AccessibilityPreferences.motionReductionEnabled) { [weak self] in
-      guard let self else { return }
-      window?.contentView?.layoutSubtreeIfNeeded()
-      if oscPosition == .floating {
-        oscFloatingView.initPosition()
-        window?.contentView?.layoutSubtreeIfNeeded()
-      }
+      self?.window?.contentView?.layoutSubtreeIfNeeded()
     }
+    host?.view.appearance = NSAppearance(named: .darkAqua)
     host?.view.setExtendedDynamicRange(oscEDREnabled, headroom: oscEDRHeadroom)
     if host != nil { destroyTimer(); showUI() } else { updateTimer() }
   }

@@ -114,7 +114,7 @@ struct PlaybackSettingsSmoke {
     state.audioID = 1
     model.receive(state)
     let cardHost = NSHostingView(rootView: PlaybackSettingsCards(model: model, displayHeadroom: { 4 }, isPlaying: { transport.playing }))
-    cardHost.frame = NSRect(x: 150, y: 40, width: 600, height: 540)
+    cardHost.frame = NSRect(x: 0, y: 40, width: 900, height: 540)
     playerWindow.contentView!.addSubview(cardHost)
     cardHost.layoutSubtreeIfNeeded()
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
@@ -141,7 +141,7 @@ struct PlaybackSettingsSmoke {
     precondition(gain.title == "+5.8 dB")
     precondition(trackScrolls.allSatisfy { $0.enclosingScrollView == nil }, "The settings grid must not scroll")
     for height in [405.0, 330, 540] {
-      cardHost.setFrameSize(NSSize(width: 600, height: height))
+      cardHost.setFrameSize(NSSize(width: 900, height: height))
       cardHost.layoutSubtreeIfNeeded()
       RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
       cardHost.layoutSubtreeIfNeeded()
@@ -187,6 +187,19 @@ struct PlaybackSettingsSmoke {
     precondition(playing.dots != later.dots && !paused.dots.isEmpty)
     precondition(!stopped.dots.isEmpty && stopped.dots == renderedGrid().dots && paused.bottomInset >= 8)
     precondition(!playerWindow.isVisible, "The geometry check must not show a window")
+    cardHost.setFrameSize(NSSize(width: 300, height: 540))
+    cardHost.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15))
+    for section in [PlaybackSettingsTrackKind.audio, .video, .subtitles] {
+      model.section = section
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+      cardHost.layoutSubtreeIfNeeded()
+      let lists = allSubviews(cardHost).compactMap { $0 as? NSScrollView }
+      precondition(lists.count == 1 && cardHost.bounds.contains(lists[0].convert(lists[0].bounds, to: cardHost)),
+                   "Compact section escaped the viewport")
+
+    }
+    model.section = .video
     playerWindow.close()
 
     let panel = PlaybackSettingsPanel(model: model)

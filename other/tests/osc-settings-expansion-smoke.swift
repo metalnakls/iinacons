@@ -21,7 +21,7 @@ import SwiftUI
       row.heightAnchor.constraint(equalToConstant: 40)])
     let expansion = OSCSettingsExpansion()
     func set(_ host: OSCSettingsHost?, duration: Double) {
-      expansion.setHost(host, in: stack, atEnd: false, viewport: root, maximumHeight: 600, animated: duration > 0) { root.layoutSubtreeIfNeeded() }
+      expansion.setHost(host, in: root, animated: duration > 0) { root.layoutSubtreeIfNeeded() }
     }
     func settle() {
       CATransaction.flush()
@@ -29,21 +29,21 @@ import SwiftUI
     }
     let a = OSCSettingsHost(Text("Settings")), b = OSCSettingsHost(Text("Settings"))
     set(a, duration: 0)
-    precondition(expansion.host === a && a.view.frame.height == 375 && a.view.frame.width == 460)
+    precondition(expansion.host === a && a.view.frame == root.bounds)
     let resting = row.convert(.zero, to: root).y
     set(nil, duration: 0.14)
     precondition(expansion.host == nil && row.frame.width == 460)
     set(a, duration: 0.15)
     settle()
-    precondition(expansion.host === a && a.view.frame.height == 375 && stack.arrangedSubviews.count == 2)
+    precondition(expansion.host === a && a.view.frame == root.bounds && stack.arrangedSubviews == [row])
     set(nil, duration: 0.14)
     set(b, duration: 0.15)
     settle()
-    precondition(expansion.host === b && a.view.superview == nil && b.view.superview != nil && stack.arrangedSubviews.count == 2)
+    precondition(expansion.host === b && a.view.superview == nil && b.view.superview != nil && stack.arrangedSubviews == [row])
     precondition(row.convert(.zero, to: root).y == resting && row.frame.width == 460)
     window.setContentSize(NSSize(width: 800, height: 360))
     root.layoutSubtreeIfNeeded()
-    precondition(b.view.frame.height == 270)
+    precondition(b.view.frame == root.bounds)
     set(nil, duration: 0.14)
     settle()
     precondition(expansion.host == nil && b.view.superview == nil && stack.arrangedSubviews == [row])

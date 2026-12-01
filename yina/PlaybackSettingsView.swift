@@ -551,8 +551,22 @@ struct TrackMarquee: View {
   }
 }
 
+private struct SettingsColumn<Content: View>: View {
+  let content: Content
+  let scale: CGFloat
+  @State private var size = CGSize.zero
+
+  var body: some View {
+    content.fixedSize()
+      .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+      .scaleEffect(scale)
+      .frame(width: size.width * scale, height: size.height * scale)
+  }
+}
+
 struct PlaybackSettingsCards: View {
   @ObservedObject var model: PlaybackSettingsModel
+  var dismissOutside: () -> Void = {}
   var displayHeadroom: () -> CGFloat = { 1 }
   private var foreground: Color { Color(nsColor: NSColor(red: 1, green: 1, blue: 1, alpha: 1, linearExposure: displayHeadroom())) }
   let isPlaying: () -> Bool
@@ -662,7 +676,7 @@ struct PlaybackSettingsCards: View {
           .accessibilityLabel("Subtitle timing").accessibilityValue(model.subtitleTimingDescription)
         Button { model.nudgeSubtitleDelay(0.1) } label: { Image(systemName: "arrow.right") }
       }.buttonStyle(.plain).frame(height: 18)
-    }.padding(12).frame(width: 405.6, height: 66))
+    }.padding(12).frame(width: cardWidth, height: 66))
   }
 
   private var equalizer: some View {
@@ -698,13 +712,18 @@ struct PlaybackSettingsCards: View {
     }.frame(width: cardWidth, height: 70).frame(width: cardWidth, height: 138))
   }
 
-  private var cards: some View {
-    VStack(spacing: 8) {
-      timing
-      HStack(alignment: .top, spacing: 8) {
-        VStack(spacing: 6) {
-          trackCard("Subtitle", kind: .subtitles, tracks: model.snapshot.subtitleTracks, selected: model.snapshot.subtitleID)
-          bubble(Button { model.perform(.toggleHDR) } label: {
+  private var audioColumn: some View {
+    VStack(spacing: 6) {
+      trackCard("Audio", kind: .audio, tracks: model.snapshot.audioTracks, selected: model.snapshot.audioID)
+      trackCard("Subtitle", kind: .subtitles, tracks: model.snapshot.subtitleTracks, selected: model.snapshot.subtitleID)
+      equalizer
+    }
+  }
+
+  private var videoColumn: some View {
+    VStack(spacing: 6) {
+      trackCard("Video", kind: .video, tracks: model.snapshot.videoTracks, selected: model.snapshot.videoID, height: 69)
+      bubble(Button { model.perform(.toggleHDR) } label: {
             HStack(spacing: 8) {
               PlaybackHDRBadge(enabled: model.snapshot.hdrEnabled, headroom: displayHeadroom())
               VStack(alignment: .leading, spacing: 1) { Text("HDR"); Text(!model.snapshot.hdrAvailable ? "Unavailable" : (model.snapshot.hdrEnabled ? "On" : "Off")).foregroundStyle(foreground) }
@@ -712,37 +731,76 @@ struct PlaybackSettingsCards: View {
             }.padding(12).frame(width: cardWidth, height: 66).contentShape(Rectangle())
           }.buttonStyle(HDRButtonStyle()).disabled(!model.snapshot.hdrAvailable)
             .allowedDynamicRange(displayHeadroom() > 1 ? .high : .standard))
-        }
-        VStack(spacing: 6) {
-          trackCard("Audio", kind: .audio, tracks: model.snapshot.audioTracks, selected: model.snapshot.audioID)
-          trackCard("Video", kind: .video, tracks: model.snapshot.videoTracks, selected: model.snapshot.videoID, height: 69)
-        }
-      }
-      HStack(alignment: .top, spacing: 8) {
-        VStack(spacing: 6) { equalizer; neutralSlider("Saturation", symbol: "drop.fill", index: 2) }
-        VStack(spacing: 6) {
-          neutralSlider("Brightness", symbol: "sun.max", index: 0)
-          neutralSlider("Contrast", symbol: "circle.lefthalf.filled", index: 1)
-          neutralSlider("Gamma", symbol: "chart.xyaxis.line", index: 3)
-        }
-      }
-    }.font(.system(size: 12)).foregroundStyle(foreground).padding(.vertical, 8)
+      neutralSlider("Brightness", symbol: "sun.max", index: 0)
+      neutralSlider("Contrast", symbol: "circle.lefthalf.filled", index: 1)
+      neutralSlider("Saturation", symbol: "drop.fill", index: 2)
+      neutralSlider("Gamma", symbol: "chart.xyaxis.line", index: 3)
+    }
   }
 
-  @State private var cardSize: CGSize = .zero
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  private let edgeInset: CGFloat = 24
+
+  private func subtitleControls(in viewport: CGSize, scale: CGFloat, compact: Bool = false) -> some View {
+    let targetHeight = 66 * scale
+    let arrowY = viewport.height - targetHeight / 2
+    return ZStack {
+      VStack(spacing: 6) {
+        if compact {
+          trackCard("Subtitle", kind: .subtitles, tracks: model.snapshot.subtitleTracks, selected: model.snapshot.subtitleID)
+        }
+        timing
+      }
+      .fixedSize().scaleEffect(scale, anchor: .bottom)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+      .padding(.bottom, max(0, viewport.height - max((compact ? 210 : 66) * scale, arrowY - targetHeight / 2 - 8 * scale)))
+
+    }
+  }
+
+  private func fitColumn<Content: View>(_ column: Content, scale: CGFloat) -> some View {
+    SettingsColumn(content: column, scale: scale)
+  }
 
   var body: some View {
     GeometryReader { viewport in
-      let scale = min(1, viewport.size.height / max(1, cardSize.height),
-                      viewport.size.width / max(1, cardSize.width))
-      cards
-        .frame(width: 2 * cardWidth + 8)
-        .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { cardSize = $0 }
-        .scaleEffect(scale, anchor: .bottom)
-        .frame(width: viewport.size.width, height: viewport.size.height, alignment: .bottom)
+      let size = viewport.size
+      let compact = size.width < cardWidth * 3 + edgeInset * 2 + 16
+      let scale = min(1, max(0.1, size.height - (compact ? 100 : 80)) / 440,
+                      max(1, size.width - 2 * edgeInset) / cardWidth)
+      ZStack {
+        Color.clear.contentShape(Rectangle()).onTapGesture { dismissOutside() }
+        if compact {
+          VStack(spacing: 8) {
+            Picker("Quick Settings", selection: $model.section) {
+              Text("Audio").tag(PlaybackSettingsTrackKind.audio)
+              Text("Subtitles").tag(PlaybackSettingsTrackKind.subtitles)
+              Text("Video").tag(PlaybackSettingsTrackKind.video)
+            }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 300).padding(.horizontal, 12)
+            Spacer(minLength: 0)
+            switch model.section {
+            case .audio:
+              fitColumn(VStack(spacing: 6) {
+                trackCard("Audio", kind: .audio, tracks: model.snapshot.audioTracks, selected: model.snapshot.audioID)
+                equalizer
+              }, scale: scale)
+            case .video: fitColumn(videoColumn, scale: scale)
+            case .subtitles:
+              EmptyView()
+            }
+            Spacer(minLength: 0)
+          }.padding(.top, 52).padding(.bottom, 48)
+          if model.section == .subtitles { subtitleControls(in: size, scale: scale, compact: true) }
+        } else {
+          subtitleControls(in: size, scale: scale)
+          HStack(spacing: 0) {
+            fitColumn(audioColumn, scale: scale)
+            Spacer(minLength: 0)
+            fitColumn(videoColumn, scale: scale)
+          }.padding(.horizontal, edgeInset)
+        }
+      }.font(.system(size: 12)).foregroundStyle(foreground)
     }
-    .padding(.vertical, 8)
     .allowedDynamicRange(displayHeadroom() > 1 ? .high : .standard)
   }
 }

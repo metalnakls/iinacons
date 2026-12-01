@@ -47,22 +47,22 @@ import SwiftUI
   private var constraints: [NSLayoutConstraint] = []
   private var generation = 0
 
-  func setHost(_ next: OSCSettingsHost?, in stack: NSStackView, atEnd: Bool, viewport: NSView,
-               maximumHeight: CGFloat, animated: Bool, layoutOSC: @escaping () -> Void) {
+  func setHost(_ next: OSCSettingsHost?, in viewport: NSView, animated: Bool,
+               layoutOSC: @escaping () -> Void) {
     guard next != nil || mounted != nil else { return }
     generation += 1
     let transition = generation
     host = next
     if let next {
-      if mounted !== next || next.view.superview !== stack {
+      if mounted !== next || next.view.superview !== viewport {
         uninstall()
         mounted = next
         let view = next.view
-        stack.insertArrangedSubview(view, at: atEnd ? stack.arrangedSubviews.count : 0)
-        let height = view.heightAnchor.constraint(equalTo: viewport.heightAnchor, multiplier: 0.75)
-        height.priority = .dragThatCannotResizeWindow
-        constraints = [height, view.heightAnchor.constraint(lessThanOrEqualToConstant: maximumHeight),
-                       view.widthAnchor.constraint(equalTo: stack.widthAnchor)]
+        viewport.addSubview(view)
+        constraints = [view.leadingAnchor.constraint(equalTo: viewport.leadingAnchor),
+                       view.trailingAnchor.constraint(equalTo: viewport.trailingAnchor),
+                       view.topAnchor.constraint(equalTo: viewport.topAnchor),
+                       view.bottomAnchor.constraint(equalTo: viewport.bottomAnchor)]
         NSLayoutConstraint.activate(constraints)
         layoutOSC()
         view.layoutSubtreeIfNeeded()
@@ -81,7 +81,6 @@ import SwiftUI
     NSLayoutConstraint.deactivate(constraints)
     constraints.removeAll()
     if let view = mounted?.view {
-      (view.superview as? NSStackView)?.removeArrangedSubview(view)
       view.removeFromSuperview()
     }
     mounted = nil
