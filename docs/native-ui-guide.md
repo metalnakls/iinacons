@@ -108,3 +108,5 @@ Holding Command while launching YINA or reopening it with no visible windows ope
 - [AppKit `NSWindow.titlebarAppearsTransparent`](https://developer.apple.com/documentation/appkit/nswindow/titlebarappearstransparent)
 
 The launcher centers a 600-point card shelf over the recent list. Its borderless child window is the width of the scroll viewport. Cards progressively blur and fade at the horizontal edges.
+
+The application menu opens `AboutWindowController`. Its native glass window displays the application icon, name, bundle version and project GitHub link with a single close control.
