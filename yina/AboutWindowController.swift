@@ -38,8 +38,6 @@ private struct AboutWindowView: View {
         .accessibilityHidden(true)
       Text("yina").font(.system(size: 28, weight: .semibold)).padding(.top, 8)
       Text(verbatim: version).font(.subheadline).foregroundStyle(.secondary).padding(.top, 3)
-      Link("GitHub", destination: URL(string: AppData.githubLink)!)
-        .font(.subheadline).padding(.top, 18)
     }
     .padding(.top, 12)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
