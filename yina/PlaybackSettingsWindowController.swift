@@ -238,7 +238,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
       return String(format: "\\%dc&H%02X%02X%02X&\\%da&H%02X&", channel, byte(rgb.blueComponent),
                     byte(rgb.greenComponent), byte(rgb.redComponent), channel, byte(1 - rgb.alphaComponent))
     }
-    let font = cue.font.components(separatedBy: CharacterSet(charactersIn: "{}\\")).joined()
+    let font = SubtitleStyles.mpvFontName(cue.font).components(separatedBy: CharacterSet(charactersIn: "{}\\")).joined()
     let foreground = color(.subTextColorString, 1, fallback: .white)
     let outline = color(.subBorderColorString, 3, fallback: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
     let shadow = color(.subShadowColorString, 4, fallback: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0))

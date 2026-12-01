@@ -114,6 +114,12 @@ struct SubtitleStyleProfile {
 // MARK: - Subtitle styles
 
 enum SubtitleStyles {
+  /// libass matches TrueType faces by full name. The font picker stores their PostScript name.
+  static func mpvFontName(_ name: String) -> String {
+    guard name != Constants.String.mpvDefaultFont else { return name }
+    return NSFont(name: name, size: NSFont.systemFontSize)?.displayName ?? name
+  }
+
   /// The appearance preferences a style owns.
   ///
   /// Applying a style overwrites every key in here — that is what makes a style a *complete*
