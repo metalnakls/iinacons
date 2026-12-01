@@ -106,3 +106,5 @@ Holding Command while launching YINA or reopening it with no visible windows ope
 - [Apple HIG: Layout](https://developer.apple.com/design/human-interface-guidelines/layout/)
 - [AppKit `NSWindow` style masks](https://developer.apple.com/documentation/appkit/nswindow/stylemask-swift.struct)
 - [AppKit `NSWindow.titlebarAppearsTransparent`](https://developer.apple.com/documentation/appkit/nswindow/titlebarappearstransparent)
+
+The launcher centers a 600-point card shelf over the recent list. Its borderless child window is the width of the scroll viewport. Cards progressively blur and fade at the horizontal edges.

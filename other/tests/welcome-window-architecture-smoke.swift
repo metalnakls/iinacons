@@ -73,7 +73,7 @@ import Foundation
     precondition(welcome.contains("window.addTitlebarAccessoryViewController(nativeScrollEdgeAccessory)"))
     precondition(welcome.contains("let visibleRowCount = max(Self.minimumVisibleRecentRows, rowCount)"))
     precondition(welcome.contains("min(Self.maximumRecentWindowHeight, max(minimumHeight, desiredHeight))"))
-    precondition(showFolder.contains("static let maximumCenteredCardCount = 3"))
+    precondition(showFolder.contains("static let preferredWidth: CGFloat = 600") && shelfWindow.contains("shelf.contentView = showFolderShelf") && !welcome.contains("let drawingFrame"))
     precondition(showFolder.contains("func resetHorizontalScrollPosition()"))
     precondition(ffmpeg.contains("atTime:(double)time"))
     precondition(ffmpeg.contains("hasRequestedTime"))

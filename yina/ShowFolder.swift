@@ -4,6 +4,7 @@
 //
 
 import Cocoa
+import CoreImage
 
 struct ShowFolderHistoryItem {
   let url: URL
@@ -811,7 +812,9 @@ private final class ShowFolderShelfItemView: NSView {
 final class ShowFolderShelfView: NSView {
   static let height: CGFloat = ShowFolderCardView.size.height + 48
   static let cardSlotWidth = ShowFolderShelfItemView.width
-  static let maximumCenteredCardCount = 3
+  static let preferredWidth: CGFloat = 600
+  private let edgeFade = CAGradientLayer()
+  private var maskedSize = CGSize.zero
 
   private let scrollView = NSScrollView()
   private let glassContainer = NSGlassEffectContainerView()
@@ -827,13 +830,13 @@ final class ShowFolderShelfView: NSView {
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
-    clipsToBounds = false
-    translatesAutoresizingMaskIntoConstraints = false
-
-    scrollView.clipsToBounds = false
-    scrollView.contentView.clipsToBounds = false
-    glassContainer.clipsToBounds = false
-    stackView.clipsToBounds = false
+    clipsToBounds = true
+    wantsLayer = true
+    edgeFade.startPoint = CGPoint(x: 0, y: 0.5)
+    edgeFade.endPoint = CGPoint(x: 1, y: 0.5)
+    edgeFade.colors = [NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
+    layer?.mask = edgeFade
+    scrollView.wantsLayer = true
     scrollView.translatesAutoresizingMaskIntoConstraints = false
     scrollView.drawsBackground = false
     scrollView.borderType = .noBorder
@@ -888,6 +891,24 @@ final class ShowFolderShelfView: NSView {
 
   override func layout() {
     super.layout()
+    if bounds.size != maskedSize, bounds.width > 0, bounds.height > 0 {
+      maskedSize = bounds.size
+      let band = min(58, bounds.width * 0.13)
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      edgeFade.frame = bounds
+      edgeFade.locations = [0, NSNumber(value: Double(band / bounds.width)), NSNumber(value: Double(1 - band / bounds.width)), 1]
+      CATransaction.commit()
+      func edgeRamp(from x: CGFloat, to end: CGFloat) -> CIImage {
+        CIFilter(name: "CILinearGradient", parameters: ["inputPoint0": CIVector(x: x, y: 0),
+          "inputPoint1": CIVector(x: end, y: 0), "inputColor0": CIColor.white, "inputColor1": CIColor.black])!.outputImage!
+      }
+      let mask = edgeRamp(from: 0, to: band).applyingFilter("CIMaximumCompositing",
+        parameters: [kCIInputBackgroundImageKey: edgeRamp(from: bounds.width, to: bounds.width - band)]).cropped(to: bounds)
+      if let blur = CIFilter(name: "CIMaskedVariableBlur", parameters: ["inputMask": mask, kCIInputRadiusKey: 9]) {
+        scrollView.contentFilters = [blur]
+      }
+    }
     let contentWidth = CGFloat(items.count) * Self.cardSlotWidth
     let edgeSpace = contentWidth <= bounds.width
       ? (bounds.width - contentWidth) / 2
@@ -908,7 +929,7 @@ final class ShowFolderShelfView: NSView {
   }
 
   private func snapToCardPosition() {
-    guard items.count > Self.maximumCenteredCardCount else { return }
+    guard CGFloat(items.count) * Self.cardSlotWidth > bounds.width else { return }
     let clipView = scrollView.contentView
     let slotWidth = Self.cardSlotWidth
     let maximumOrigin = max(0, glassContainer.frame.width - clipView.bounds.width)

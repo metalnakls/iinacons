@@ -10,26 +10,6 @@ import Cocoa
 import SwiftUI
 import UniformTypeIdentifiers
 
-private final class WelcomeShelfDrawingView: NSView {
-  let shelf: ShowFolderShelfView
-
-  init(shelf: ShowFolderShelfView) {
-    self.shelf = shelf
-    super.init(frame: .zero)
-    clipsToBounds = false
-    shelf.translatesAutoresizingMaskIntoConstraints = true
-    shelf.autoresizingMask = []
-    addSubview(shelf)
-  }
-
-  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-  override func hitTest(_ point: NSPoint) -> NSView? {
-    guard shelf.frame.contains(convert(point, from: superview)) else { return nil }
-    return super.hitTest(point)
-  }
-}
-
 class InitialWindowController: NSWindowController {
 
   private static let maximumShowFolderCount = 20
@@ -342,7 +322,7 @@ class InitialWindowController: NSWindowController {
   private func configureShelfWindow() {
     guard let window else { return }
     let shelf = NSWindow(contentRect: NSRect(x: 0, y: 0,
-                                            width: ShowFolderShelfView.cardSlotWidth,
+                                            width: ShowFolderShelfView.preferredWidth,
                                             height: ShowFolderShelfView.height),
                          styleMask: [.borderless], backing: .buffered, defer: false)
     shelf.isOpaque = false
@@ -352,7 +332,7 @@ class InitialWindowController: NSWindowController {
     shelf.level = window.level
     shelf.collectionBehavior = [.transient, .auxiliary, .ignoresCycle]
     shelf.isExcludedFromWindowsMenu = true
-    shelf.contentView = WelcomeShelfDrawingView(shelf: showFolderShelf)
+    shelf.contentView = showFolderShelf
     shelf.appearance = window.appearance
     shelfWindow = shelf
     window.addChildWindow(shelf, ordered: .above)
@@ -480,24 +460,13 @@ class InitialWindowController: NSWindowController {
     }
 
     let screen = parentWindow.screen ?? NSScreen.main
-    let availableWidth = screen?.visibleFrame.width ?? ShowFolderShelfView.cardSlotWidth
+    let width = min(ShowFolderShelfView.preferredWidth, screen?.visibleFrame.width ?? ShowFolderShelfView.preferredWidth)
     let parentFrame = parentWindow.frame
-    let centeredCardCount = min(showFolders.count, ShowFolderShelfView.maximumCenteredCardCount)
-    let desiredWidth = max(parentFrame.width,
-                           CGFloat(centeredCardCount) * ShowFolderShelfView.cardSlotWidth)
-    let width = min(desiredWidth, availableWidth)
     let frame = NSRect(x: parentFrame.midX - width / 2,
                        y: parentFrame.maxY - ShowFolderShelfView.height / 2 + ShowFolderCardView.size.height / 4,
                        width: width,
                        height: ShowFolderShelfView.height)
-    // Extend only the drawing strip horizontally; the native scroll viewport
-    // retains its original size and stays clear of the recent-list rows.
-    let screenFrame = screen?.frame ?? frame
-    let drawingFrame = NSRect(x: min(frame.minX, screenFrame.minX), y: frame.minY,
-                              width: max(frame.maxX, screenFrame.maxX) - min(frame.minX, screenFrame.minX),
-                              height: frame.height)
-    if shelfWindow.frame != drawingFrame { shelfWindow.setFrame(drawingFrame, display: false) }
-    showFolderShelf.frame = frame.offsetBy(dx: -drawingFrame.minX, dy: -drawingFrame.minY)
+    if shelfWindow.frame != frame { shelfWindow.setFrame(frame, display: false) }
     showFolderShelf.needsLayout = true
     showFolderShelf.layoutSubtreeIfNeeded()
     updateShelfWindowVisibility()
