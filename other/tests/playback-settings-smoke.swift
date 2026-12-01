@@ -231,6 +231,13 @@ struct PlaybackSettingsSmoke {
       precondition(lists.count == 1 && cardHost.bounds.contains(lists[0].convert(lists[0].bounds, to: cardHost)),
                    "Compact section escaped the viewport")
       if section == .subtitles {
+        let originalY = lists[0].convert(lists[0].bounds, to: cardHost).midY
+        state.cue.size *= 1.8
+        model.receive(state)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
+        cardHost.layoutSubtreeIfNeeded()
+        let movedY = lists[0].convert(lists[0].bounds, to: cardHost).midY
+        precondition(abs(originalY - movedY) > 5, "Subtitle timing group stayed fixed as the cue grew")
         let arrow = allSubviews(cardHost).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "NextSubtitleStyle" }!
         precondition(!arrow.convert(arrow.bounds, to: cardHost).intersects(lists[0].convert(lists[0].bounds, to: cardHost)))
       }

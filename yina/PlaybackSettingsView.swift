@@ -74,6 +74,7 @@ struct PlaybackSettingsSnapshot: Equatable {
   var audioID = 0
   var subtitleID = 0
   var secondarySubtitleID = 0
+  var transportTop: CGFloat?
   var cue = SubtitleCueLayout()
   var subtitleStyle = 0
   var subtitleOverride = 0
@@ -845,15 +846,18 @@ struct PlaybackSettingsCards: View {
     let arrowY = min(max(cue.midY, targetHeight / 2), viewport.height - targetHeight / 2)
     let arrowWidth = min(cardWidth * scale, viewport.width / 3)
     return ZStack {
+      let groupHeight = (compact ? 210 : 66) * scale
+      let clearance = 8 * scale
+      let upperEdge = min(cue.minY, model.snapshot.transportTop.map { $0 - cue.height / 2 } ?? viewport.height)
+      let timingBottom = max(groupHeight, upperEdge - clearance)
       VStack(spacing: 6) {
         if compact {
           trackCard("Subtitle", kind: .subtitles, tracks: model.snapshot.subtitleTracks, selected: model.snapshot.subtitleID)
         }
         timing
       }
-      .fixedSize().scaleEffect(scale, anchor: .bottom)
-      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-      .padding(.bottom, max(0, viewport.height - max((compact ? 210 : 66) * scale, arrowY - targetHeight / 2 - 8 * scale)))
+      .fixedSize().scaleEffect(scale)
+      .position(x: viewport.width / 2, y: timingBottom - groupHeight / 2)
 
       if model.snapshot.subtitleID > 0 && model.snapshot.subtitleVisible && !model.snapshot.imageSubtitles {
         ForEach([true, false], id: \.self) { previous in

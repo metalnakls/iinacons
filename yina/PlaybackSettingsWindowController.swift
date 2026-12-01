@@ -162,6 +162,11 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
       }
     }
     var snapshot = PlaybackSettingsSnapshot()
+    if let host = embeddedHost?.view, let bar = player.mainWindow.oscFloatingView,
+       player.mainWindow.currentControlBar === bar, host.window != nil {
+      let rect = host.convert(bar.bounds, from: bar)
+      snapshot.transportTop = host.isFlipped ? rect.minY : host.bounds.height - rect.maxY
+    }
     snapshot.hasMedia = info.state.active
     snapshot.videoValues = [info.brightness, info.contrast, info.saturation, info.gamma, info.hue].map(Double.init)
     snapshot.audioGains = Self.equalizerGains(from: info.audioEqFilter?.stringFormat)
