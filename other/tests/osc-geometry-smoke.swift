@@ -38,3 +38,8 @@ let pipAnchor = OSCFloatingGeometry.anchor(horizontal: 0.5, vertical: 0.1, in: p
                                             barSize: NSSize(width: 200, height: 40))
 check(pip.contains(pipAnchor), "A small displayed video lost its control anchor")
 print("PASS: current viewport drift reproduced; identical picture rect keeps OSC anchor; migration, rotation and small PiP geometry")
+
+check(OSCFloatingGeometry.preferredWidth(in: CGSize(width: 300, height: 600), regular: 460, inset: 16) == 252,
+      "Portrait playback should leave room at both edges")
+check(OSCFloatingGeometry.preferredWidth(in: CGSize(width: 900, height: 600), regular: 460, inset: 16) == 460,
+      "Landscape playback should retain its normal width")

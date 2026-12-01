@@ -76,6 +76,11 @@ private final class OSCFloatingDragSurface: NSView {
 /// enclosing viewport. The same image rect yields the same screen anchor even
 /// when fullscreen adds letterbox space around it.
 enum OSCFloatingGeometry {
+  static func preferredWidth(in viewport: CGSize, regular: CGFloat, inset: CGFloat) -> CGFloat {
+    guard viewport.height > viewport.width, viewport.width > 0 else { return regular }
+    return min(regular, max(1, viewport.width - 3 * inset))
+  }
+
   static func displayedRect(in container: NSRect, videoSize: NSSize?) -> NSRect {
     guard let videoSize, container.width > 0, container.height > 0,
           videoSize.width.isFinite, videoSize.height.isFinite,
@@ -297,6 +302,9 @@ class OSCFloatingView: TranslucentView {
   func initPosition() {
     guard !isDragging else { return }
     let videoView = mainWindow.videoViewContainer!
+    let preferred = OSCFloatingGeometry.preferredWidth(in: videoView.bounds.size, regular: Self.preferredWidth,
+                                                      inset: Self.horizontalInset)
+    if preferredWidthConstraint.constant != preferred { preferredWidthConstraint.constant = preferred }
     let videoRect = OSCFloatingGeometry.displayedRect(in: videoView.bounds,
       videoSize: mainWindow.player.info.state.loaded ? mainWindow.displayedVideoSize : nil)
     var horizontal = CGFloat(Preference.float(for: .controlBarPositionHorizontal))

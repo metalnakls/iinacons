@@ -19,3 +19,5 @@ the player snapshot; `OSCTimelineActions` sends seek, scrub and A–B interactio
 back through the existing player. Docked Force Touch speed controls retain AppKit's
 multilevel accelerator at the platform boundary. Quick Settings continues to
 use its existing host.
+
+Narrow portrait windows shorten the preferred transport width to leave 24 points on each side when centered.
