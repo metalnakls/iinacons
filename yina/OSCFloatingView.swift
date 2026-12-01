@@ -76,6 +76,14 @@ private final class OSCFloatingDragSurface: NSView {
 /// enclosing viewport. The same image rect yields the same screen anchor even
 /// when fullscreen adds letterbox space around it.
 enum OSCFloatingGeometry {
+  static func bottomCenter(in videoRect: NSRect, barSize: NSSize) -> NSPoint {
+    anchor(horizontal: 0.5, vertical: 0.1, in: videoRect, barSize: barSize)
+  }
+
+  static func snapped(_ coordinate: CGFloat, to target: CGFloat, held: Bool) -> CGFloat {
+    abs(coordinate - target) <= (held ? 24 : 16) ? target : coordinate
+  }
+
   static func preferredWidth(in viewport: CGSize, regular: CGFloat, inset: CGFloat) -> CGFloat {
     guard viewport.height > viewport.width, viewport.width > 0 else { return regular }
     return min(regular, max(1, viewport.width - 3 * inset))
@@ -129,7 +137,9 @@ class OSCFloatingView: TranslucentView {
 
   var isDragging: Bool = false
   private var didDrag = false
-  private var isAlignFeedbackSent = false
+  private var snappedX = false
+  private var snappedY = false
+  private var settingsPosition = false
   private var dragStartPointerInVideo: NSPoint?
   private var dragStartOriginInVideo: NSPoint?
   private(set) var preferredWidthConstraint: NSLayoutConstraint!
@@ -323,10 +333,34 @@ class OSCFloatingView: TranslucentView {
       Preference.set(vertical, for: .controlBarPositionVertical)
       AppEnvironment.defaults.set(true, forKey: Self.videoRectPositionKey)
     }
-    let anchor = OSCFloatingGeometry.anchor(horizontal: horizontal, vertical: vertical,
+    let anchor = settingsPosition ? OSCFloatingGeometry.bottomCenter(in: videoRect, barSize: barSize)
+      : OSCFloatingGeometry.anchor(horizontal: horizontal, vertical: vertical,
                                             in: videoRect, barSize: barSize)
     xConstraint.constant = clampedX(anchor.x, inWidth: videoView.bounds.width)
     yConstraint.constant = clampedY(anchor.y, inHeight: videoView.bounds.height)
+  }
+
+  func setSettingsPosition(_ active: Bool, animated: Bool) {
+    guard settingsPosition != active else { return }
+    settingsPosition = active
+    isDragging = false
+    dragStartPointerInVideo = nil
+    dragStartOriginInVideo = nil
+    window?.contentView?.layoutSubtreeIfNeeded()
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = animated ? 0.3 : 0
+      context.allowsImplicitAnimation = animated
+      context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+      initPosition()
+      window?.contentView?.layoutSubtreeIfNeeded()
+    }
+  }
+
+  private var dragTarget: NSPoint {
+    let viewport = mainWindow.videoViewContainer!
+    let image = OSCFloatingGeometry.displayedRect(in: viewport.bounds,
+      videoSize: mainWindow.player.info.state.loaded ? mainWindow.displayedVideoSize : nil)
+    return OSCFloatingGeometry.bottomCenter(in: image, barSize: barSize)
   }
 
   func updatePosition() {
@@ -353,10 +387,12 @@ class OSCFloatingView: TranslucentView {
   }
 
   override func mouseDown(with event: NSEvent) {
+    guard !settingsPosition else { return }
     let videoView = mainWindow.videoViewContainer!
     dragStartPointerInVideo = videoView.convert(event.locationInWindow, from: nil)
     dragStartOriginInVideo = convert(.zero, to: videoView)
-    isAlignFeedbackSent = abs(xConstraint.constant - (videoView.bounds.width - barSize.width) / 2) <= 5
+    snappedX = abs(xConstraint.constant - dragTarget.x) < 1
+    snappedY = abs(yConstraint.constant - dragTarget.y) < 1
     didDrag = false
     isDragging = true
   }
@@ -369,29 +405,27 @@ class OSCFloatingView: TranslucentView {
     let deltaX = pointer.x - dragStartPointerInVideo.x
     let deltaY = pointer.y - dragStartPointerInVideo.y
     var proposedX = dragStartOriginInVideo.x + deltaX
-    // Restore the original center detent and alignment feedback.
+    var proposedY = dragStartOriginInVideo.y + deltaY
     if Preference.bool(for: .controlBarStickToCenter) {
-      let centeredX = (videoView.bounds.width - barSize.width) / 2
-      if abs(proposedX - centeredX) <= 5 {
-        proposedX = centeredX
-        if !isAlignFeedbackSent {
-          NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .default)
-          isAlignFeedbackSent = true
-        }
-      } else {
-        isAlignFeedbackSent = false
+      let target = dragTarget
+      proposedX = OSCFloatingGeometry.snapped(proposedX, to: target.x, held: snappedX)
+      proposedY = OSCFloatingGeometry.snapped(proposedY, to: target.y, held: snappedY)
+      let onX = proposedX == target.x, onY = proposedY == target.y
+      if (onX && !snappedX) || (onY && !snappedY) {
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .default)
       }
+      snappedX = onX
+      snappedY = onY
     }
     xConstraint.constant = clampedX(proposedX, inWidth: videoView.bounds.width)
-    yConstraint.constant = clampedY(dragStartOriginInVideo.y + deltaY,
-                                    inHeight: videoView.bounds.height)
+    yConstraint.constant = clampedY(proposedY, inHeight: videoView.bounds.height)
   }
 
   override func mouseUp(with event: NSEvent) {
     isDragging = false
     dragStartPointerInVideo = nil
     dragStartOriginInVideo = nil
-    guard didDrag else { return }
+    guard didDrag, !settingsPosition else { return }
     let videoView = mainWindow.videoViewContainer!
     let hasVideoGeometry = mainWindow.player.info.state.loaded && mainWindow.displayedVideoSize != nil
     let videoRect = OSCFloatingGeometry.displayedRect(in: videoView.bounds,

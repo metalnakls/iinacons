@@ -44,6 +44,8 @@ methods = "\n\n".join([
     osc_method("  func setupConstraints()"),
     osc_method("  func initPosition()"),
     osc_method("  func updatePosition()"),
+    osc_method("  func setSettingsPosition"),
+    osc_method("  private var dragTarget"),
     osc_method("  private var barSize: NSSize"),
     osc_method("  private func clampedX("),
     osc_method("  private func clampedY("),
@@ -52,20 +54,28 @@ methods = "\n\n".join([
     osc_method("  override func mouseUp(with event: NSEvent)"),
 ])
 
+geometry = source[source.index('enum OSCFloatingGeometry'):source.index('class OSCFloatingView:')]
 swift = f'''import Cocoa
+{geometry}
+enum AppEnvironment {{ static let defaults = UserDefaults(suiteName: UUID().uuidString)! }}
 
 extension Comparable {{
   func clamped(to range: ClosedRange<Self>) -> Self {{ min(max(self, range.lowerBound), range.upperBound) }}
 }}
 
 final class Preference {{
-  enum Key {{ case controlBarPositionHorizontal, controlBarPositionVertical }}
+  enum Key {{ case controlBarPositionHorizontal, controlBarPositionVertical, controlBarStickToCenter }}
   static var values: [Key: CGFloat] = [.controlBarPositionHorizontal: 0.5, .controlBarPositionVertical: 0.1]
+  static func bool(for key: Key) -> Bool {{ values[key] == 1 }}
   static func float(for key: Key) -> CGFloat {{ values[key] ?? 0 }}
   static func set(_ value: CGFloat, for key: Key) {{ values[key] = value }}
 }}
 
 final class WindowHarness {{
+  struct Info {{ struct State {{ let loaded = false }}; let state = State() }}
+  struct Player {{ let info = Info() }}
+  let player = Player()
+  let displayedVideoSize: CGSize? = nil
   var videoViewContainer: NSView!
 }}
 
@@ -75,6 +85,8 @@ final class FloatingOSCHarness: NSView {{
   var preferredWidthConstraint: NSLayoutConstraint!
   private var xConstraint: NSLayoutConstraint!
   private var yConstraint: NSLayoutConstraint!
+  private static let videoRectPositionKey = "fixture"
+  private var snappedX = false, snappedY = false, settingsPosition = false
   var isDragging = false
   private var didDrag = false
   private var dragStartPointerInVideo: NSPoint?
@@ -176,6 +188,18 @@ precondition(abs(afterWindowMove.x - origin.x - 21) < 0.5 && abs(afterWindowMove
   "Window movement must not alter video-container-relative drag coordinates")
 osc.mouseUp(with: event(atVideoPoint: NSPoint(x: movingGrab.x + 21, y: movingGrab.y - 9),
   type: .leftMouseUp, number: 42, time: 40.2))
+
+let prior = osc.measuredOriginInVideo
+let saved = Preference.values
+osc.setSettingsPosition(true, animated: false)
+root.layoutSubtreeIfNeeded()
+let home = OSCFloatingGeometry.bottomCenter(in: video.bounds, barSize: osc.bounds.size)
+precondition(abs(osc.measuredOriginInVideo.x - home.x) < 0.5 && abs(osc.measuredOriginInVideo.y - home.y) < 0.5)
+osc.setSettingsPosition(false, animated: true)
+RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
+root.layoutSubtreeIfNeeded()
+precondition(abs(osc.measuredOriginInVideo.x - prior.x) < 0.5 && abs(osc.measuredOriginInVideo.y - prior.y) < 0.5)
+precondition(Preference.values == saved)
 
 // Four edge clamps use the laid-out size, including when Auto Layout compresses the bar.
 for (index, delta) in [NSPoint(x: -2000, y: -2000), NSPoint(x: 2000, y: -2000),

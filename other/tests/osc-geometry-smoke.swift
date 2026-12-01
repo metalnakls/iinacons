@@ -43,3 +43,12 @@ check(OSCFloatingGeometry.preferredWidth(in: CGSize(width: 300, height: 600), re
       "Portrait playback should leave room at both edges")
 check(OSCFloatingGeometry.preferredWidth(in: CGSize(width: 900, height: 600), regular: 460, inset: 16) == 460,
       "Landscape playback should retain its normal width")
+
+let home = OSCFloatingGeometry.bottomCenter(in: NSRect(x: 0, y: 0, width: 900, height: 600),
+                                            barSize: NSSize(width: 460, height: 40))
+check(home == NSPoint(x: 220, y: 60), "Settings home is not bottom center")
+for coordinate in [home.x, home.y] {
+  check(OSCFloatingGeometry.snapped(coordinate + 15, to: coordinate, held: false) == coordinate, "Missed snap")
+  check(OSCFloatingGeometry.snapped(coordinate + 23, to: coordinate, held: true) == coordinate, "Released too soon")
+  check(OSCFloatingGeometry.snapped(coordinate + 25, to: coordinate, held: true) == coordinate + 25, "Stuck on snap")
+}

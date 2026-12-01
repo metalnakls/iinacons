@@ -1175,6 +1175,8 @@ class MainWindowController: PlayerWindowController {
   var quickSettingsHost: OSCSettingsHost? { settingsExpansion.host }
 
   func setQuickSettingsHost(_ host: OSCSettingsHost?, animated: Bool = true) {
+    oscFloatingView.setSettingsPosition(host != nil && oscPosition == .floating,
+                                        animated: animated && !AccessibilityPreferences.motionReductionEnabled)
     settingsExpansion.setHost(host, in: videoViewContainer,
                               animated: animated && !AccessibilityPreferences.motionReductionEnabled) { [weak self] in
       self?.window?.contentView?.layoutSubtreeIfNeeded()
