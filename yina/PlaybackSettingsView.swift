@@ -740,6 +740,11 @@ struct PlaybackSettingsCards: View {
               model.perform(.toggleAutoGain)
             }
             .fixedSize()
+          } else if kind == .subtitles {
+            HStack(spacing: 2) {
+              timingArrow(earlier: true)
+              timingArrow(earlier: false)
+            }
           } else if kind == .video {
             Button { cropOpen.toggle() } label: { Image(systemName: "crop") }
               .buttonStyle(.plain).accessibilityLabel("Crop")
@@ -784,18 +789,18 @@ struct PlaybackSettingsCards: View {
       .background { Color.clear.glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24)) }
   }
 
-  private var timing: some View {
-    bubble(VStack(alignment: .leading, spacing: 8) {
-      HStack { Text("Subtitle timing"); Spacer(); Text(model.subtitleTimingDescription).monospacedDigit().foregroundStyle(foreground.opacity(0.7)) }
-      HStack(spacing: 8) {
-        Button { model.nudgeSubtitleDelay(-0.1) } label: { Image(systemName: "arrow.left") }
-        Slider(value: model.subtitleDelayBinding(), in: model.subtitleTimingRange,
-               onEditingChanged: model.setEditing).tint(foreground).controlSize(.small)
-          .modifier(PlaybackSliderThumb(fraction: (model.snapshot.subtitleDelay / model.subtitleTimingRange.upperBound + 1) / 2, controlSize: .small, headroom: displayHeadroom()))
-          .accessibilityLabel("Subtitle timing").accessibilityValue(model.subtitleTimingDescription)
-        Button { model.nudgeSubtitleDelay(0.1) } label: { Image(systemName: "arrow.right") }
-      }.buttonStyle(.plain).frame(height: 18)
-    }.padding(12).frame(width: cardWidth, height: 66))
+  private func timingArrow(earlier: Bool) -> some View {
+    let label = earlier ? "Subtitles earlier" : "Subtitles later"
+    return Button { model.nudgeSubtitleDelay(earlier ? -0.1 : 0.1) } label: {
+      AdjustmentGlyph(symbol: earlier ? "arrow.left" : "arrow.right", headroom: displayHeadroom())
+        .font(.system(size: 16, weight: .medium))
+        .frame(width: 24, height: 24).contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .disabled(model.snapshot.subtitleID <= 0)
+    .accessibilityLabel(label)
+    .accessibilityValue(model.subtitleTimingDescription)
+    .help("\(label) by 0.1 s · \(model.subtitleTimingDescription)")
   }
 
   private var equalizer: some View {
@@ -866,18 +871,14 @@ struct PlaybackSettingsCards: View {
     let arrowY = min(max(cue.midY, targetHeight / 2), viewport.height - targetHeight / 2)
     let arrowWidth = min(cardWidth * scale, viewport.width / 3)
     return ZStack {
-      let groupHeight = (compact ? 210 : 66) * scale
-      let clearance = 8 * scale
-      let upperEdge = min(cue.minY, model.snapshot.transportTop.map { $0 - cue.height / 2 } ?? viewport.height)
-      let timingBottom = max(groupHeight, upperEdge - clearance)
-      VStack(spacing: 6) {
-        if compact {
-          trackCard("Subtitle", kind: .subtitles, tracks: model.snapshot.subtitleTracks, selected: model.snapshot.subtitleID)
-        }
-        timing
+      if compact {
+        let height = 138 * scale
+        let upperEdge = min(cue.minY, model.snapshot.transportTop.map { $0 - cue.height / 2 } ?? viewport.height)
+        let bottom = max(height, upperEdge - 8 * scale)
+        trackCard("Subtitle", kind: .subtitles, tracks: model.snapshot.subtitleTracks, selected: model.snapshot.subtitleID)
+          .fixedSize().scaleEffect(scale)
+          .position(x: viewport.width / 2, y: bottom - height / 2)
       }
-      .fixedSize().scaleEffect(scale)
-      .position(x: viewport.width / 2, y: timingBottom - groupHeight / 2)
 
       if model.snapshot.showsSubtitleSample || (model.snapshot.subtitleID > 0 && model.snapshot.subtitleVisible && !model.snapshot.imageSubtitles) {
         ForEach([true, false], id: \.self) { previous in
