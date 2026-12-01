@@ -974,6 +974,7 @@ class PlayerCore: NSObject {
     info.isRemoteFile = url.isFileURL && usesDiskCache
     info.audioTracks = []
     info.chapters = []
+    postNotification(.yinaChapterListChanged)
     info.playlist = []
     info.isShuffled = false
     info.subTracks = []

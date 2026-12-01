@@ -65,7 +65,7 @@ private struct Contract: Decodable {
       if let binding = entry.binding { precondition(menus.item(binding) === item, label) }
     }
     precondition(menus.mainMenu.items.filter { !$0.isHidden }.map(\.title) ==
-                 ["yina", "File", "View", "Chapters", "Window", "Help"])
+                 ["yina", "File", "View", "Window", "Help"])
     let sharedShow = menus.menu("fileMenu").items.first { $0.title == "Shared Show" }
     precondition(sharedShow?.submenu === menus.menu("sharedShowMenu"), "Shared Show missing from File menu")
     // Removed commands remain available to player shortcuts without appearing in the menu bar.

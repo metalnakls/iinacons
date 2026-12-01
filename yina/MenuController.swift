@@ -383,6 +383,11 @@ class MenuController: NSObject, NSMenuDelegate {
     fileLoop.action = #selector(MainMenuActionHandler.menuFileLoop(_:))
     playlistMenu.delegate = self
     chapterMenu.delegate = self
+    for name in [NSWindow.didBecomeMainNotification, NSWindow.didResignMainNotification,
+                 .yinaChapterListChanged, .yinaFileLoaded, .yinaPlayerStopped, .yinaPlayerShutdown] {
+      NotificationCenter.default.addObserver(self, selector: #selector(chapterContextChanged(_:)), name: name, object: nil)
+    }
+    refreshChapterVisibility()
     playlistLoop.action = #selector(MainMenuActionHandler.menuPlaylistLoop(_:))
     playlistPanel.action = #selector(MainWindowController.menuShowPlaylistPanel(_:))
     chapterPanel.action = #selector(MainWindowController.menuShowChaptersPanel(_:))
@@ -564,6 +569,16 @@ class MenuController: NSObject, NSMenuDelegate {
                              tag: index, obj: nil, stateOn: item.isCurrent)
       }
     }
+  }
+
+  @objc private func chapterContextChanged(_ notification: Notification) {
+    // A resign notification can arrive before AppKit updates mainWindow.
+    DispatchQueue.main.async { [weak self] in self?.refreshChapterVisibility() }
+  }
+
+  private func refreshChapterVisibility() {
+    let player = (NSApp.mainWindow?.windowController as? PlayerWindowController)?.livePlayer
+    chapter.isHidden = !(player?.info.state.loaded == true && player?.info.chapters.isEmpty == false)
   }
 
   private func updateChapterList() {

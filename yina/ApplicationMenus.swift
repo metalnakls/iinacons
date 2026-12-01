@@ -121,6 +121,7 @@ final class ApplicationMenus {
     let fileItem = mainMenu.items.first { $0.submenu === file }!
     let viewItem = mainMenu.items.first { $0.submenu === view }!
     let chapters = item("chapter")
+    chapters.isHidden = true
     let windowItem = mainMenu.items.first { $0.submenu === windows }!
     let helpItem = mainMenu.items.first { $0.submenu === help }!
     viewItem.title = "View"
