@@ -1,4 +1,4 @@
-// Compile with yina/OSCSettingsExpansion.swift.
+// Compile with OSCSettingsExpansion.swift, PlaybackSettingsView.swift and PlaybackSliderThumb.swift.
 import SwiftUI
 
 @main struct SettingsExpansionTest {
@@ -27,6 +27,32 @@ import SwiftUI
       CATransaction.flush()
       RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.6))
     }
+    let model = PlaybackSettingsModel(styles: [], overrides: [])
+    let cards = OSCSettingsHost { expanded in
+      PlaybackSettingsCards(model: model, expanded: expanded, isPlaying: { false })
+    }
+    func gainButton(in view: NSView) -> NSButton? {
+      if let button = view as? NSButton, button.accessibilityIdentifier() == "PlaybackAutoGain" { return button }
+      for child in view.subviews { if let button = gainButton(in: child) { return button } }
+      return nil
+    }
+    set(cards, duration: 1)
+    guard let gain = gainButton(in: cards.view) else { fatalError("Cold mount omitted the audio card") }
+    func position() -> CGFloat { gain.convert(gain.bounds, to: root).midX }
+    let initial = position()
+    var samples = [(TimeInterval, CGFloat)]()
+    let started = Date()
+    while Date().timeIntervalSince(started) < 0.65 {
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.016))
+      root.layoutSubtreeIfNeeded()
+      samples.append((Date().timeIntervalSince(started), position()))
+    }
+    let travel = position() - initial
+    let moving = samples.filter { $0.1 > initial + travel * 0.05 && $0.1 < initial + travel * 0.95 }
+    let interval = (moving.last?.0 ?? 0) - (moving.first?.0 ?? 0)
+    print("Cold audio card: travel \(travel) pt, intermediate movement \(interval) s")
+    precondition(initial < 0 && travel > 150 && interval > 0.20, "Cold appearance skipped the slide")
+    set(nil, duration: 0)
     let a = OSCSettingsHost { expanded in if expanded { Text("Settings").transition(.move(edge: .leading)) } }, b = OSCSettingsHost { expanded in if expanded { Text("Settings").transition(.move(edge: .leading)) } }
     set(a, duration: 0)
     precondition(expansion.host === a && a.view.frame == root.bounds)

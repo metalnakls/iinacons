@@ -645,16 +645,16 @@ struct SubtitleCueLayout: Equatable {
   }
 }
 
-private struct SettingsColumn<Content: View>: View {
-  let content: Content
+private struct SettingsColumnLayout: Layout {
   let scale: CGFloat
-  @State private var size = CGSize.zero
 
-  var body: some View {
-    content.fixedSize()
-      .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-      .scaleEffect(scale)
-      .frame(width: size.width * scale, height: size.height * scale)
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    guard let size = subviews.first?.sizeThatFits(.unspecified) else { return .zero }
+    return CGSize(width: size.width * scale, height: size.height * scale)
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    subviews.first?.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: .unspecified)
   }
 }
 
@@ -955,7 +955,7 @@ struct PlaybackSettingsCards: View {
   }
 
   private func fitColumn<Content: View>(_ column: Content, scale: CGFloat) -> some View {
-    SettingsColumn(content: column, scale: scale)
+    SettingsColumnLayout(scale: scale) { column.fixedSize().scaleEffect(scale) }
   }
 
   var body: some View {
@@ -978,35 +978,33 @@ struct PlaybackSettingsCards: View {
             }
             Spacer(minLength: 0)
           }
-          if expanded && model.section == .audio {
+          if model.section == .audio {
             fitColumn(VStack(spacing: 6) {
               trackCard("Audio", kind: .audio, tracks: model.snapshot.audioTracks, selected: model.snapshot.audioID)
               equalizer
             }, scale: scale)
-            .frame(maxWidth: .infinity).padding(.top, 48).transition(.move(edge: .leading))
+            .frame(maxWidth: .infinity).padding(.top, 48).offset(x: expanded ? 0 : -size.width)
           }
-          if expanded && model.section == .video {
+          if model.section == .video {
             fitColumn(videoColumn, scale: scale)
-              .frame(maxWidth: .infinity).padding(.top, 48).transition(.move(edge: .trailing))
+              .frame(maxWidth: .infinity).padding(.top, 48).offset(x: expanded ? 0 : size.width)
           }
         }
-        if expanded && (!compact || model.section == .subtitles) {
+        if !compact || model.section == .subtitles {
           subtitleControls(in: size, scale: scale, compact: compact)
-            .transition(.modifier(active: SubtitleControlsVisibility(hidden: true, blurRadius: reduceMotion ? 0 : dissolveRadius),
-                                  identity: SubtitleControlsVisibility(hidden: false, blurRadius: 0)))
+            .modifier(SubtitleControlsVisibility(hidden: !expanded, blurRadius: reduceMotion ? 0 : dissolveRadius))
         }
         if !compact {
           HStack(spacing: 0) {
-            if expanded {
-              fitColumn(audioColumn, scale: scale).padding(.leading, edgeInset).transition(.move(edge: .leading))
-            }
+            fitColumn(audioColumn, scale: scale).padding(.leading, edgeInset)
+              .offset(x: expanded ? 0 : -(cardWidth * scale + edgeInset))
             Spacer(minLength: 0)
-            if expanded {
-              fitColumn(videoColumn, scale: scale).padding(.trailing, edgeInset).transition(.move(edge: .trailing))
-            }
+            fitColumn(videoColumn, scale: scale).padding(.trailing, edgeInset)
+              .offset(x: expanded ? 0 : cardWidth * scale + edgeInset)
           }
         }
       }.font(.system(size: 12)).foregroundStyle(foreground)
+        .accessibilityHidden(!expanded).allowsHitTesting(expanded)
     }
     .allowedDynamicRange(displayHeadroom() > 1 ? .high : .standard)
   }

@@ -19,4 +19,4 @@ xcrun swiftc -parse-as-library yina/PlaybackSliderThumb.swift yina/PlaybackSetti
 "$TMPDIR/yina-settings-smoke"
 ```
 
-Compile `yina/OSCSettingsExpansion.swift` with `other/tests/osc-settings-expansion-smoke.swift` to check adaptive sizing, an interrupted close, and reduced-motion dismissal in an unshown AppKit window.
+The first opening lays out the full track cards beyond the video edges before starting their slide. Compile `yina/OSCSettingsExpansion.swift`, `yina/PlaybackSettingsView.swift`, and `yina/PlaybackSliderThumb.swift` with `other/tests/osc-settings-expansion-smoke.swift` to measure the cold slide and check interrupted reopening and reduced-motion dismissal in an unshown AppKit window.

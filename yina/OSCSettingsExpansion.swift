@@ -66,6 +66,19 @@ import SwiftUI
         NSLayoutConstraint.activate(constraints)
         layoutOSC()
         view.layoutSubtreeIfNeeded()
+        if animated {
+          // Commit the laid-out offscreen cards before starting the opening clock.
+          CATransaction.begin()
+          CATransaction.setCompletionBlock { [weak self, weak next] in
+            DispatchQueue.main.async {
+              guard let self, let next, self.generation == transition, self.host === next else { return }
+              next.present(true, animated: true) {}
+            }
+          }
+          view.displayIfNeeded()
+          CATransaction.commit()
+          return
+        }
       }
       next.present(true, animated: animated) {}
     } else {
