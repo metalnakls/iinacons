@@ -77,9 +77,11 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
        !main.interactiveMode.isActive, !main.liveText.isActive {
       if isWindowLoaded { window?.orderOut(nil) }
       if embeddedHost == nil {
-        let host = main.mountedQuickSettingsHost ?? OSCSettingsHost(PlaybackSettingsCards(model: model, dismissOutside: { [weak main] in main?.hideUI(force: true) }, displayHeadroom: { [timeline = main.oscTimeline] in timeline.headroom }) { [controls = player.playbackControls] in
-          controls.button == .ready(.pause)
-        })
+        let host = main.mountedQuickSettingsHost ?? OSCSettingsHost { [model, weak main, controls = player.playbackControls,
+                                                                       timeline = main.oscTimeline] expanded in
+          PlaybackSettingsCards(model: model, expanded: expanded, dismissOutside: { main?.hideUI(force: true) },
+                                displayHeadroom: { timeline.headroom }, isPlaying: { controls.button == .ready(.pause) })
+        }
         embeddedHost = host
         main.setQuickSettingsHost(host)
       }

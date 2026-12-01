@@ -663,6 +663,7 @@ private struct SubtitleStyleArrow: NSViewRepresentable {
 
 struct PlaybackSettingsCards: View {
   @ObservedObject var model: PlaybackSettingsModel
+  var expanded = true
   var dismissOutside: () -> Void = {}
   var displayHeadroom: () -> CGFloat = { 1 }
   private var foreground: Color { Color(nsColor: NSColor(red: 1, green: 1, blue: 1, alpha: 1, linearExposure: displayHeadroom())) }
@@ -880,35 +881,45 @@ struct PlaybackSettingsCards: View {
       let scale = min(1, max(0.1, size.height - (compact ? 100 : 80)) / 440,
                       max(1, size.width - 2 * edgeInset) / cardWidth)
       ZStack {
-        Color.clear.contentShape(Rectangle()).onTapGesture { dismissOutside() }
+        if expanded { Color.clear.contentShape(Rectangle()).onTapGesture { dismissOutside() }.transition(.identity) }
         if compact {
           VStack(spacing: 8) {
-            Picker("Quick Settings", selection: $model.section) {
-              Text("Audio").tag(PlaybackSettingsTrackKind.audio)
-              Text("Subtitles").tag(PlaybackSettingsTrackKind.subtitles)
-              Text("Video").tag(PlaybackSettingsTrackKind.video)
-            }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 300).padding(.horizontal, 12)
-            Spacer(minLength: 0)
-            switch model.section {
-            case .audio:
-              fitColumn(VStack(spacing: 6) {
-                trackCard("Audio", kind: .audio, tracks: model.snapshot.audioTracks, selected: model.snapshot.audioID)
-                equalizer
-              }, scale: scale)
-            case .video: fitColumn(videoColumn, scale: scale)
-            case .subtitles:
-              EmptyView()
+            if expanded {
+              Picker("Quick Settings", selection: $model.section) {
+                Text("Audio").tag(PlaybackSettingsTrackKind.audio)
+                Text("Subtitles").tag(PlaybackSettingsTrackKind.subtitles)
+                Text("Video").tag(PlaybackSettingsTrackKind.video)
+              }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 300).padding(.horizontal, 12)
+                .padding(.top, 52).transition(.move(edge: .top))
             }
             Spacer(minLength: 0)
-          }.padding(.top, 52).padding(.bottom, 48)
-          if model.section == .subtitles { subtitleControls(in: size, scale: scale, compact: true) }
-        } else {
-          subtitleControls(in: size, scale: scale)
-          HStack(spacing: 0) {
-            fitColumn(audioColumn, scale: scale)
-            Spacer(minLength: 0)
+          }
+          if expanded && model.section == .audio {
+            fitColumn(VStack(spacing: 6) {
+              trackCard("Audio", kind: .audio, tracks: model.snapshot.audioTracks, selected: model.snapshot.audioID)
+              equalizer
+            }, scale: scale)
+            .frame(maxWidth: .infinity).padding(.top, 48).transition(.move(edge: .leading))
+          }
+          if expanded && model.section == .video {
             fitColumn(videoColumn, scale: scale)
-          }.padding(.horizontal, edgeInset)
+              .frame(maxWidth: .infinity).padding(.top, 48).transition(.move(edge: .trailing))
+          }
+        }
+        if expanded && (!compact || model.section == .subtitles) {
+          subtitleControls(in: size, scale: scale, compact: compact)
+            .transition(.move(edge: model.snapshot.cue.frame(in: size).midY < size.height / 2 ? .top : .bottom))
+        }
+        if !compact {
+          HStack(spacing: 0) {
+            if expanded {
+              fitColumn(audioColumn, scale: scale).padding(.leading, edgeInset).transition(.move(edge: .leading))
+            }
+            Spacer(minLength: 0)
+            if expanded {
+              fitColumn(videoColumn, scale: scale).padding(.trailing, edgeInset).transition(.move(edge: .trailing))
+            }
+          }
         }
       }.font(.system(size: 12)).foregroundStyle(foreground)
     }

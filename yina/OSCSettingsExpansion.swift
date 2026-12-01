@@ -7,7 +7,7 @@ import SwiftUI
     @Published var expanded = false
   }
 
-  init<Content: View>(_ content: Content) {
+  init<Content: View>(@ViewBuilder content: @escaping (Bool) -> Content) {
     let visibility = Visibility()
     self.visibility = visibility
     let hosting = NSHostingView(rootView: Surface(visibility: visibility, content: content))
@@ -18,14 +18,13 @@ import SwiftUI
 
   private struct Surface<Content: View>: View {
     @ObservedObject var visibility: Visibility
-    let content: Content
+    let content: (Bool) -> Content
 
     var body: some View {
-      ZStack {
-        if visibility.expanded { content.transition(.move(edge: .bottom)) }
-      }
+      content(visibility.expanded)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .clipped()
+      .allowsHitTesting(visibility.expanded)
     }
   }
 

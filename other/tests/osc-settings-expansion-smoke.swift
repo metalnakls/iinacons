@@ -27,7 +27,7 @@ import SwiftUI
       CATransaction.flush()
       RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.6))
     }
-    let a = OSCSettingsHost(Text("Settings")), b = OSCSettingsHost(Text("Settings"))
+    let a = OSCSettingsHost { expanded in if expanded { Text("Settings").transition(.move(edge: .leading)) } }, b = OSCSettingsHost { expanded in if expanded { Text("Settings").transition(.move(edge: .leading)) } }
     set(a, duration: 0)
     precondition(expansion.host === a && a.view.frame == root.bounds)
     let resting = row.convert(.zero, to: root).y
