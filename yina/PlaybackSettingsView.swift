@@ -784,8 +784,9 @@ struct PlaybackSettingsCards: View {
   private func timingArrow(earlier: Bool) -> some View {
     let label = earlier ? "Subtitles earlier" : "Subtitles later"
     return Button { model.nudgeSubtitleDelay(earlier ? -0.1 : 0.1) } label: {
-      AdjustmentGlyph(symbol: earlier ? "arrow.left" : "arrow.right", headroom: displayHeadroom())
-        .font(.system(size: 16, weight: .medium))
+      Image(systemName: earlier ? "arrow.left" : "arrow.right")
+        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+        .allowedDynamicRange(.standard)
         .frame(width: 24, height: 24).contentShape(Rectangle())
     }
     .buttonStyle(.plain)
