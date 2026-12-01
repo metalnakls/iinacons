@@ -57,6 +57,16 @@ struct PlaybackSettingsSmoke {
       let frame = guide.frame(in: CGSize(width: 1280, height: 720))
       precondition(abs(frame.minX - left) < 4 && abs(frame.maxX - right) < 4)
     }
+    // Bitchy SRT ink measured by the bundled mpv software renderer at 1206 × 678.
+    guide.font = "AppleGaramond"
+    guide.bold = false
+    guide.outline = 0
+    guide.size = 42
+    guide.position = 0.85
+    guide.videoSize = CGSize(width: 1916, height: 1076)
+    guide.text = "I'm sorry, too."
+    let windowed = guide.frame(in: CGSize(width: 1206, height: 678))
+    precondition(abs(windowed.midY - 541.5) <= 5, "Subtitle center differs from windowed mpv ink: \(windowed)")
     let titles = ["Bitchy", "Classic Yellow", "White on Black", "Netflix", "Beefy", "Embedded"]
     let model = PlaybackSettingsModel(styles: titles.enumerated().map {
       PlaybackSettingsStyle(id: $0.offset, title: $0.element)
@@ -137,6 +147,23 @@ struct PlaybackSettingsSmoke {
     // Exercise the production card's row measurement in an unshown player-sized window.
     let playerWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 720),
                                 styleMask: [.borderless], backing: .buffered, defer: false)
+    let titled = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1206, height: 678),
+                          styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+    titled.isReleasedWhenClosed = false
+    titled.titlebarAppearsTransparent = true
+    let alignmentHost = NSHostingView(rootView: PlaybackSettingsCards(model: model, isPlaying: { false }))
+    alignmentHost.safeAreaRegions = []
+    titled.contentView = alignmentHost
+    state.cue = guide
+    state.subtitleVisible = true
+    model.receive(state)
+    alignmentHost.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
+    let chevron = allSubviews(alignmentHost).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "NextSubtitleStyle" }!
+    let center = chevron.convert(chevron.bounds, to: alignmentHost).midY
+    precondition(abs(center - 541.5) <= 5, "Windowed chevron at \(center) for mpv ink at 541.5")
+    titled.close()
+    state.cue = SubtitleCueLayout()
     let transport = TestTransport()
     state.audioTracks = [PlaybackSettingsChoice(id: 1, title: "Test surround audio track", locale: "ENG")]
     state.audioID = 1

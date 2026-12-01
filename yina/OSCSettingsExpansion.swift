@@ -12,6 +12,7 @@ import SwiftUI
     self.visibility = visibility
     let hosting = NSHostingView(rootView: Surface(visibility: visibility, content: content))
     hosting.sizingOptions = []
+    hosting.safeAreaRegions = []
     hosting.translatesAutoresizingMaskIntoConstraints = false
     view = hosting
   }
