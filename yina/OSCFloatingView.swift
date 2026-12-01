@@ -217,6 +217,7 @@ class OSCFloatingView: TranslucentView {
   override func setStyle(_ newStyle: TranslucentView.Style, force: Bool = false) {
     super.setStyle(.liquidGlass, force: force)
     (container as? NSGlassEffectView)?.style = PlaybackControlStyle.clearGlass
+    (container as? NSGlassEffectView)?.effectIsInteractive = settingsPosition
   }
 
   /// Sets the starting blur without animation. Used only while the OSC is fully transparent.
@@ -343,6 +344,7 @@ class OSCFloatingView: TranslucentView {
   func setSettingsPosition(_ active: Bool, animated: Bool) {
     guard settingsPosition != active else { return }
     settingsPosition = active
+    (container as? NSGlassEffectView)?.effectIsInteractive = active
     isDragging = false
     dragStartPointerInVideo = nil
     dragStartOriginInVideo = nil
@@ -387,7 +389,6 @@ class OSCFloatingView: TranslucentView {
   }
 
   override func mouseDown(with event: NSEvent) {
-    guard !settingsPosition else { return }
     let videoView = mainWindow.videoViewContainer!
     dragStartPointerInVideo = videoView.convert(event.locationInWindow, from: nil)
     dragStartOriginInVideo = convert(.zero, to: videoView)
@@ -404,6 +405,12 @@ class OSCFloatingView: TranslucentView {
     let pointer = videoView.convert(event.locationInWindow, from: nil)
     let deltaX = pointer.x - dragStartPointerInVideo.x
     let deltaY = pointer.y - dragStartPointerInVideo.y
+    if settingsPosition {
+      // Give the anchored bar a little travel under the pointer. Its saved position stays intact.
+      xConstraint.constant = clampedX(dragStartOriginInVideo.x + 18 * tanh(deltaX / 60), inWidth: videoView.bounds.width)
+      yConstraint.constant = clampedY(dragStartOriginInVideo.y + 12 * tanh(deltaY / 60), inHeight: videoView.bounds.height)
+      return
+    }
     var proposedX = dragStartOriginInVideo.x + deltaX
     var proposedY = dragStartOriginInVideo.y + deltaY
     if Preference.bool(for: .controlBarStickToCenter) {
@@ -425,7 +432,17 @@ class OSCFloatingView: TranslucentView {
     isDragging = false
     dragStartPointerInVideo = nil
     dragStartOriginInVideo = nil
-    guard didDrag, !settingsPosition else { return }
+    guard didDrag else { return }
+    if settingsPosition {
+      NSAnimationContext.runAnimationGroup { context in
+        context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.24
+        context.allowsImplicitAnimation = context.duration > 0
+        context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        initPosition()
+        window?.contentView?.layoutSubtreeIfNeeded()
+      }
+      return
+    }
     let videoView = mainWindow.videoViewContainer!
     let hasVideoGeometry = mainWindow.player.info.state.loaded && mainWindow.displayedVideoSize != nil
     let videoRect = OSCFloatingGeometry.displayedRect(in: videoView.bounds,

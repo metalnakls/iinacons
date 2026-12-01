@@ -81,6 +81,7 @@ final class WindowHarness {{
 
 final class FloatingOSCHarness: NSView {{
 {metrics}
+  let container: NSView? = NSGlassEffectView()
   let mainWindow: WindowHarness
   var preferredWidthConstraint: NSLayoutConstraint!
   private var xConstraint: NSLayoutConstraint!
@@ -195,6 +196,15 @@ osc.setSettingsPosition(true, animated: false)
 root.layoutSubtreeIfNeeded()
 let home = OSCFloatingGeometry.bottomCenter(in: video.bounds, barSize: osc.bounds.size)
 precondition(abs(osc.measuredOriginInVideo.x - home.x) < 0.5 && abs(osc.measuredOriginInVideo.y - home.y) < 0.5)
+let fixedGrab = NSPoint(x: home.x + 25, y: home.y + 10)
+osc.mouseDown(with: event(atVideoPoint: fixedGrab, type: .leftMouseDown, number: 44, time: 44))
+osc.mouseDragged(with: event(atVideoPoint: NSPoint(x: fixedGrab.x + 70, y: fixedGrab.y + 40),
+  type: .leftMouseDragged, number: 45, time: 44.1))
+root.layoutSubtreeIfNeeded()
+precondition((1...18).contains(osc.measuredOriginInVideo.x - home.x))
+osc.mouseUp(with: event(atVideoPoint: fixedGrab, type: .leftMouseUp, number: 46, time: 44.2))
+root.layoutSubtreeIfNeeded()
+precondition(abs(osc.measuredOriginInVideo.x - home.x) < 0.5 && Preference.values == saved)
 osc.setSettingsPosition(false, animated: true)
 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
 root.layoutSubtreeIfNeeded()
