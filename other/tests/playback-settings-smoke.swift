@@ -16,11 +16,13 @@ struct PlaybackSettingsSmoke {
     precondition(!NSScreen.screens.isEmpty,
                  "Run this native panel fixture with WindowServer access; restoration checks require a display")
     NSApp.appearance = NSAppearance(named: darkRender ? .darkAqua : .aqua)
-    for name in ["drop.fill", "chart.xyaxis.line", "sun.max.fill", "chevron.left", "chevron.right", "arrow.left", "arrow.right"] {
+    for name in ["drop.fill", "chart.xyaxis.line", "sun.max.fill", "chevron.left", "chevron.right", "dots", "curve"] {
       for headroom: CGFloat in [1, 4] {
         let badge = name == "sun.max.fill"
         let content = Group {
           if badge { PlaybackHDRBadge(enabled: true, headroom: headroom) }
+          else if name == "dots" { PlaybackAudioDots(phase: 0.2, headroom: headroom) }
+          else if name == "curve" { PlaybackEQCurve(headroom: headroom) { _ in 0 } }
           else { AdjustmentGlyph(symbol: name, headroom: headroom).font(.system(size: name.contains("arrow") || name.contains("chevron") ? 24 : 12)) }
         }.frame(width: 40, height: 40).environment(\.colorScheme, darkRender ? .dark : .light)
         let renderer = ImageRenderer(content: content)
@@ -40,8 +42,8 @@ struct PlaybackSettingsSmoke {
           precondition(rgba[core + 3] > 0.99 && rgba[core..<core + 3].allSatisfy { abs($0) < 0.01 },
                        "The filled sun must render opaque black inside the HDR-white circle")
         }
-        let peak = stride(from: 0, to: rgba.count, by: 4).map { rgba[$0] }.max()!
-        precondition(abs(peak - Float(headroom)) < 0.05, "Wrong HDR brightness for \(name): \(peak)")
+        let peak = stride(from: 0, to: rgba.count, by: 4).map { max(rgba[$0], rgba[$0 + 1], rgba[$0 + 2]) }.max()!
+        precondition(abs(peak - Float(headroom)) < (name == "curve" ? 0.2 : 0.05), "Wrong HDR brightness for \(name): \(peak)")
       }
     }
     var guide = SubtitleCueLayout()

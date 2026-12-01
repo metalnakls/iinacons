@@ -1,12 +1,17 @@
 import AppKit
 import SwiftUI
 
+private func graphColor(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, headroom: CGFloat) -> Color {
+  Color(nsColor: NSColor(red: r, green: g, blue: b, alpha: 1, linearExposure: max(1, headroom)))
+}
+
 /// A playback activity indicator. Each column pulses in place.
 struct PlaybackAudioDots: View {
   let phase: TimeInterval
+  var headroom: CGFloat = 1
 
   var body: some View {
-    Canvas { context, size in
+    graphColor(0, 0.8, 1, headroom: headroom).mask { Canvas { context, size in
       let spacing = size.width / 38
       for column in 0..<38 {
         let beat = sin(phase * (4 + Double(column % 5)) + Double(column) * 1.73)
@@ -16,22 +21,44 @@ struct PlaybackAudioDots: View {
         for row in -rows...rows {
           let y = size.height / 2 + CGFloat(row) * spacing
           let dot = CGRect(x: x - 1.25, y: y - 1.25, width: 2.5, height: 2.5)
-          context.fill(Path(ellipseIn: dot), with: .color(.cyan))
+          context.fill(Path(ellipseIn: dot), with: .color(.white))
         }
       }
-    }.allowsHitTesting(false).accessibilityHidden(true)
+    } }.allowedDynamicRange(headroom > 1 ? .high : .standard).allowsHitTesting(false).accessibilityHidden(true)
+  }
+}
+
+struct PlaybackEQCurve: View {
+  let headroom: CGFloat
+  let gain: (Int) -> Double
+
+  var body: some View {
+    LinearGradient(colors: [graphColor(0, 1, 0, headroom: headroom), graphColor(1, 0.85, 0, headroom: headroom)],
+                   startPoint: .leading, endPoint: .trailing)
+      .mask { Canvas { context, size in
+          func y(_ gain: Double) -> CGFloat { size.height / 2 - CGFloat(gain / 12) * size.height * 0.425 }
+          let a = y(gain(0)), b = y(gain(1)), c = y(gain(2))
+          var line = Path()
+          line.move(to: CGPoint(x: 0, y: a))
+          line.addCurve(to: CGPoint(x: size.width / 2, y: b), control1: CGPoint(x: size.width * 0.2, y: a), control2: CGPoint(x: size.width * 0.3, y: b))
+          line.addCurve(to: CGPoint(x: size.width, y: c), control1: CGPoint(x: size.width * 0.7, y: b), control2: CGPoint(x: size.width * 0.8, y: c))
+          context.stroke(line, with: .color(.white), lineWidth: 2)
+      } }
+      .allowedDynamicRange(headroom > 1 ? .high : .standard)
+      .allowsHitTesting(false)
   }
 }
 
 private struct PlaybackDotAnimation: View {
   let playing: Bool
+  let headroom: CGFloat
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var elapsed: TimeInterval = 0
   @State private var started: Date?
 
   var body: some View {
     TimelineView(.animation(minimumInterval: 1.0 / 30, paused: started == nil)) { tick in
-      PlaybackAudioDots(phase: elapsed + (started.map { max(0, tick.date.timeIntervalSince($0)) } ?? 0))
+      PlaybackAudioDots(phase: elapsed + (started.map { max(0, tick.date.timeIntervalSince($0)) } ?? 0), headroom: headroom)
     }
     .onChange(of: playing && !reduceMotion, initial: true) { _, running in
       let now = Date()
@@ -800,17 +827,9 @@ struct PlaybackSettingsCards: View {
     bubble(GeometryReader { geometry in
       ZStack {
         if model.snapshot.audioID > 0 {
-          PlaybackDotAnimation(playing: isPlaying())
+          PlaybackDotAnimation(playing: isPlaying(), headroom: displayHeadroom())
         }
-        Canvas { context, size in
-          func y(_ gain: Double) -> CGFloat { size.height / 2 - CGFloat(gain / 12) * size.height * 0.425 }
-          let a = y(model.gain(0)), b = y(model.gain(1)), c = y(model.gain(2))
-          var line = Path()
-          line.move(to: CGPoint(x: 0, y: a))
-          line.addCurve(to: CGPoint(x: size.width / 2, y: b), control1: CGPoint(x: size.width * 0.2, y: a), control2: CGPoint(x: size.width * 0.3, y: b))
-          line.addCurve(to: CGPoint(x: size.width, y: c), control1: CGPoint(x: size.width * 0.7, y: b), control2: CGPoint(x: size.width * 0.8, y: c))
-          context.stroke(line, with: .linearGradient(Gradient(colors: [.green, .yellow]), startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)), lineWidth: 2)
-        }.allowsHitTesting(false)
+        PlaybackEQCurve(headroom: displayHeadroom(), gain: model.gain)
         HStack(spacing: 0) {
           ForEach(0..<3) { band in
             Color.clear.contentShape(Rectangle())
