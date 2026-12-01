@@ -6,7 +6,7 @@ Use a short level-1 Markdown heading for progress updates during longer tasks.
 
 Before changing the app, read the [native UI and system guide](docs/native-ui-guide.md) and follow its link to the affected feature. Trace the input, state owner, native component and focused check in the current source. Extend that path. When adding a feature, put its shared states, actions, layout and effect styles in their owning component or module and add its entry to the guide in the same commit.
 
-For preview windows, match the main app’s window treatment: extend content into a transparent, thick unified title bar and hide the window title. Use native translucent menus.
+Show the open media filename in the player title bar. Name preview files and windows for the feature, such as `QS Preview`, and show that name in the window. Extend preview content into a transparent thick unified title bar and use native translucent menus.
 
 Use one shared component for equivalent controls and cards. Changes to their shared layout, effects, and interaction must apply to every instance; do not maintain separate implementations for individual cases.
 
