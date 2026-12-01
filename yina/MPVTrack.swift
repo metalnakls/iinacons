@@ -196,8 +196,7 @@ class MPVTrack: NSObject {
   var isImageSub: Bool {
     get {
       if type == .video || type == .audio { return false }
-      // demux/demux_mkv.c:1727
-      return codec == "hdmv_pgs_subtitle" || codec == "dvb_subtitle"
+      return ["hdmv_pgs_subtitle", "dvb_subtitle", "dvd_subtitle", "xsub"].contains(codec ?? "")
     }
   }
 

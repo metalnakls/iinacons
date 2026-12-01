@@ -75,6 +75,21 @@ struct PlaybackSettingsSmoke {
     precondition(!first.subtracting(second).isEmpty && !second.subtracting(first).isEmpty)
     var state = PlaybackSettingsSnapshot()
     state.hasMedia = true
+    precondition(state.settingsCue.text == "yina subs.")
+    state.subtitleID = 1
+    state.cue.text = "Actual cue"
+    precondition(!state.showsSubtitleSample && state.settingsCue.text == "Actual cue")
+    state.cue.text = " "
+    precondition(state.showsSubtitleSample)
+    state.imageSubtitles = true
+    precondition(!state.showsSubtitleSample)
+    state.imageSubtitles = false
+    state.hasSecondaryCaption = true
+    precondition(!state.showsSubtitleSample)
+    state.hasSecondaryCaption = false
+    state.subtitleVisible = false
+    precondition(state.showsSubtitleSample)
+    state.subtitleVisible = true
     state.audioGains = [-3, -2, -1, 1, 2, 3, 4, 5, 6, 7]
     state.subtitleID = 1
     model.receive(state)

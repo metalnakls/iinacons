@@ -80,6 +80,7 @@ struct PlaybackSettingsSnapshot: Equatable {
   var subtitleOverride = 0
   var subtitleDelay = 0.0
   var subtitleVisible = true
+  var hasSecondaryCaption = false
   var imageSubtitles = false
   var hdrEnabled = false
   var hdrAvailable = false
@@ -96,6 +97,19 @@ enum PlaybackAutoGainState: Equatable {
     case .applied(let gain): return String(format: "Auto Gain +%.1f dB", gain)
     case .unavailable: return "Gain measurement unavailable"
     }
+  }
+}
+
+extension PlaybackSettingsSnapshot {
+  var showsSubtitleSample: Bool {
+    hasMedia && !hasSecondaryCaption && (!subtitleVisible || subtitleID <= 0 ||
+      (!imageSubtitles && cue.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+  }
+
+  var settingsCue: SubtitleCueLayout {
+    var layout = cue
+    if showsSubtitleSample { layout.text = SubtitleCueLayout.sample }
+    return layout
   }
 }
 
@@ -555,6 +569,7 @@ struct TrackMarquee: View {
 
 /// Layout guide for controls next to the subtitle that mpv draws on the video.
 struct SubtitleCueLayout: Equatable {
+  static let sample = "yina subs."
   var text = ""
   var font = "Helvetica"
   var size: CGFloat = 42
@@ -569,13 +584,18 @@ struct SubtitleCueLayout: Equatable {
   var verticalAlignment = 2
   var usesLetterbox = false
 
-  func frame(in viewport: CGSize) -> CGRect {
+  func videoRect(in viewport: CGSize) -> CGRect {
     var video = CGRect(origin: .zero, size: viewport)
     if videoSize.width > 0 && videoSize.height > 0 && !usesLetterbox {
       let scale = min(viewport.width / videoSize.width, viewport.height / videoSize.height)
       let width = videoSize.width * scale, height = videoSize.height * scale
       video = CGRect(x: (viewport.width - width) / 2, y: (viewport.height - height) / 2, width: width, height: height)
     }
+    return video
+  }
+
+  func frame(in viewport: CGSize) -> CGRect {
+    let video = videoRect(in: viewport)
     let factor = video.height / 720
     let base = NSFont(name: font, size: max(1, size * factor)) ?? .systemFont(ofSize: max(1, size * factor))
     var traits: NSFontTraitMask = []
@@ -841,7 +861,7 @@ struct PlaybackSettingsCards: View {
   private let edgeInset: CGFloat = 24
 
   private func subtitleControls(in viewport: CGSize, scale: CGFloat, compact: Bool = false) -> some View {
-    let cue = model.snapshot.cue.frame(in: viewport)
+    let cue = model.snapshot.settingsCue.frame(in: viewport)
     let targetHeight = 66 * scale
     let arrowY = min(max(cue.midY, targetHeight / 2), viewport.height - targetHeight / 2)
     let arrowWidth = min(cardWidth * scale, viewport.width / 3)
@@ -859,7 +879,7 @@ struct PlaybackSettingsCards: View {
       .fixedSize().scaleEffect(scale)
       .position(x: viewport.width / 2, y: timingBottom - groupHeight / 2)
 
-      if model.snapshot.subtitleID > 0 && model.snapshot.subtitleVisible && !model.snapshot.imageSubtitles {
+      if model.snapshot.showsSubtitleSample || (model.snapshot.subtitleID > 0 && model.snapshot.subtitleVisible && !model.snapshot.imageSubtitles) {
         ForEach([true, false], id: \.self) { previous in
           let inner = previous ? min(max(cue.minX, 32 * scale), viewport.width)
                                : max(min(cue.maxX, viewport.width - 32 * scale), 0)
@@ -912,7 +932,7 @@ struct PlaybackSettingsCards: View {
         }
         if expanded && (!compact || model.section == .subtitles) {
           subtitleControls(in: size, scale: scale, compact: compact)
-            .transition(.move(edge: model.snapshot.cue.frame(in: size).midY < size.height / 2 ? .top : .bottom))
+            .transition(.move(edge: model.snapshot.settingsCue.frame(in: size).midY < size.height / 2 ? .top : .bottom))
         }
         if !compact {
           HStack(spacing: 0) {

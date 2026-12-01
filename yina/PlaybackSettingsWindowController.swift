@@ -21,6 +21,8 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
   private weak var player: PlayerCore?
   private var observations: [NSObjectProtocol] = []
   private var embeddedHost: OSCSettingsHost?
+  private var sampleOverlay: [String]?
+  private static let sampleOverlayID = "1"
   private let preferences = Preference.Observer()
   private var audioDevices: [PlaybackSettingsAudioDevice] = []
   private var audioDevice = "auto"
@@ -84,6 +86,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
         }
         embeddedHost = host
         main.setQuickSettingsHost(host)
+        refresh()
       }
       main.window?.makeKeyAndOrderFront(nil)
     } else if embeddedHost == nil {
@@ -115,6 +118,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
   func windowWillClose(_ notification: Notification) { unbind() }
 
   private func unbind() {
+    if let player { setSampleOverlay(nil, for: player) }
     deviceRefreshGeneration &+= 1
     observations.forEach(NotificationCenter.default.removeObserver)
     observations.removeAll()
@@ -145,6 +149,12 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
             self?.refresh()
             if name == .yinaFileLoaded { self?.refreshDevices() }
           }
+        })
+      }
+      if let window = player.mainWindow.window {
+        observations.append(NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification,
+          object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
         })
       }
       refreshDevices()
@@ -197,11 +207,53 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     snapshot.subtitleOverride = Preference.integer(for: .subOverrideLevel)
     snapshot.subtitleDelay = info.subDelay
     snapshot.subtitleVisible = info.isSubVisible
+    snapshot.hasSecondaryCaption = info.isSecondSubVisible && snapshot.secondarySubtitleID > 0 &&
+      (info.currentTrack(.secondSub)?.isImageSub == true ||
+       !player.secondarySubtitleText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     snapshot.imageSubtitles = info.currentTrack(.sub)?.isImageSub == true
     snapshot.hdrAvailable = player.mainWindow.menuActionHandler?.canToggleHDR == true
     snapshot.hdrEnabled = snapshot.hdrAvailable && info.hdrEnabled
     snapshot.crop = info.unsureCrop
     model.receive(snapshot)
+    let viewport = embeddedHost?.view.bounds.size ?? .zero
+    let sample = snapshot.showsSubtitleSample && viewport.width > 0 && viewport.height > 0
+      ? Self.sampleCommand(for: snapshot.settingsCue, viewport: viewport) : nil
+    setSampleOverlay(sample, for: player)
+  }
+
+  private func setSampleOverlay(_ command: [String]?, for player: PlayerCore) {
+    guard command != sampleOverlay else { return }
+    sampleOverlay = command
+    player.mpv.performOrdered([.command(command ?? ["osd-overlay", Self.sampleOverlayID, "none", ""])])
+  }
+
+  private static func sampleCommand(for cue: SubtitleCueLayout, viewport: CGSize) -> [String] {
+    let rect = cue.frame(in: viewport)
+    let factor = cue.videoRect(in: viewport).height / 720
+    let scale = factor * CGFloat(Preference.float(for: .subScale))
+    func color(_ key: Preference.Key, _ channel: Int, fallback: NSColor) -> String {
+      let preferred = Preference.string(for: key).flatMap(NSColor.init(mpvColorString:)) ?? fallback
+      let rgb = preferred.usingColorSpace(.sRGB) ?? NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+      func byte(_ value: CGFloat) -> Int { Int((min(1, max(0, value)) * 255).rounded()) }
+      return String(format: "\\%dc&H%02X%02X%02X&\\%da&H%02X&", channel, byte(rgb.blueComponent),
+                    byte(rgb.greenComponent), byte(rgb.redComponent), channel, byte(1 - rgb.alphaComponent))
+    }
+    let font = cue.font.components(separatedBy: CharacterSet(charactersIn: "{}\\")).joined()
+    let foreground = color(.subTextColorString, 1, fallback: .white)
+    let outline = color(.subBorderColorString, 3, fallback: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
+    let shadow = color(.subShadowColorString, 4, fallback: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0))
+    let border = CGFloat(Preference.float(for: .subBorderSize)) * scale
+    let blur = CGFloat(Preference.float(for: .subBlur)) * scale
+    let offset = CGFloat(Preference.float(for: .subShadowSize)) * scale
+    let spacing = CGFloat(Preference.float(for: .subSpacing)) * scale
+    let tags = "\\an5\\pos(\(rect.midX),\(rect.midY))\\fn\(font)\\fs\(cue.size * factor)\\b\(cue.bold ? 1 : 0)\\i\(cue.italic ? 1 : 0)\\bord\(border)\\blur\(blur)\\shad\(offset)\\fsp\(spacing)"
+    var event = "{\(tags)\(foreground)\(outline)\(shadow)}\(SubtitleCueLayout.sample)"
+    if Preference.integer(for: .subBorderStyle) == Preference.SubBorderStyle.opaqueBox.rawValue {
+      let fill = color(.subBorderColorString, 1, fallback: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
+      event = "{\\an7\\pos(\(rect.minX),\(rect.minY))\\bord0\\shad0\(fill)\\p1}m 0 0 l \(Int(rect.width)) 0 \(Int(rect.width)) \(Int(rect.height)) 0 \(Int(rect.height)){\\p0}\n" + event
+    }
+    return ["osd-overlay", sampleOverlayID, "ass-events", event,
+            String(Int(viewport.width.rounded())), String(Int(viewport.height.rounded()))]
   }
 
   private func refreshDevices(selecting device: String? = nil) {
