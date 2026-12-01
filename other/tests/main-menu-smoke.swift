@@ -89,7 +89,9 @@ private struct Contract: Decodable {
       isARepeat: false, keyCode: 43)!
     precondition(menus.mainMenu.performKeyEquivalent(with: settingsEvent))
     precondition(delegate.settingsOpens == 1)
-    menus.menu("windowsMenu").performActionForItem(at: 2)
+    let bindings = menus.menu("windowsMenu").items.first { $0.action == #selector(MenuTarget.showKeyBindings(_:)) }!
+    precondition(bindings.isHidden)
+    application.sendAction(bindings.action!, to: bindings.target, from: bindings)
     precondition(delegate.keyBindingsOpens == 1)
     menus.dockMenu.performActionForItem(at: 0)
     precondition(delegate.opens == [0, 0])

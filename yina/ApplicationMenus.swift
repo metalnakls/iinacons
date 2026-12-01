@@ -105,8 +105,10 @@ final class ApplicationMenus {
     windows.insertItem(item("alwaysOnTop"), at: 0)
     windows.insertItem(.separator(), at: 1)
     let bindings = NSMenuItem(title: "Key Bindings…", action: NSSelectorFromString("showKeyBindings:"), keyEquivalent: "")
+    bindings.isHidden = true
     bindings.target = targets[.applicationDelegate]
     windows.insertItem(bindings, at: 2)
+    windows.items.first { $0.action == NSSelectorFromString("showLogWindow:") }?.allowsKeyEquivalentWhenHidden = true
 
     let help = menu("helpMenu")
     for command in help.items where command.isSeparatorItem ||
@@ -412,7 +414,7 @@ final class ApplicationMenus {
           .item("Zoom", modifiers: [], action: "performZoom:"),
           .separator(),
           .item("Inspector", binding: "inspector", key: "i"),
-          .item("Log Viewer", key: "l", modifiers: [.control, .command], action: "showLogWindow:", target: .applicationDelegate),
+          .item("Log Viewer", key: "l", modifiers: [.control, .command], action: "showLogWindow:", target: .applicationDelegate, hidden: true),
           .separator(),
           .item("Bring All to Front", modifiers: [], action: "arrangeInFront:"),
         ])),
