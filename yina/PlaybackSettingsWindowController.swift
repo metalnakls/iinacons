@@ -82,7 +82,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
         let host = main.mountedQuickSettingsHost ?? OSCSettingsHost { [model, weak main, controls = player.playbackControls,
                                                                        timeline = main.oscTimeline] expanded in
           PlaybackSettingsCards(model: model, expanded: expanded, dismissOutside: { main?.hideUI(force: true) },
-                                displayHeadroom: { timeline.headroom }, isPlaying: { controls.button == .ready(.pause) })
+                                dissolveRadius: PlaybackControlStyle.Visibility.hiddenBlurRadius, displayHeadroom: { timeline.headroom }, isPlaying: { controls.button == .ready(.pause) })
         }
         embeddedHost = host
         main.setQuickSettingsHost(host)

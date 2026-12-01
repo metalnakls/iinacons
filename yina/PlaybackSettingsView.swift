@@ -658,6 +658,15 @@ private struct SettingsColumn<Content: View>: View {
   }
 }
 
+private struct SubtitleControlsVisibility: ViewModifier {
+  let hidden: Bool
+  let blurRadius: CGFloat
+
+  func body(content: Content) -> some View {
+    content.opacity(hidden ? 0 : 1).blur(radius: hidden ? blurRadius : 0)
+  }
+}
+
 private struct SubtitleStyleArrow: NSViewRepresentable {
   let previous: Bool
   let action: () -> Void
@@ -705,6 +714,7 @@ struct PlaybackSettingsCards: View {
   @ObservedObject var model: PlaybackSettingsModel
   var expanded = true
   var dismissOutside: () -> Void = {}
+  var dissolveRadius: CGFloat = 0
   var displayHeadroom: () -> CGFloat = { 1 }
   private var foreground: Color { Color(nsColor: NSColor(red: 1, green: 1, blue: 1, alpha: 1, linearExposure: displayHeadroom())) }
   let isPlaying: () -> Bool
@@ -953,7 +963,8 @@ struct PlaybackSettingsCards: View {
         }
         if expanded && (!compact || model.section == .subtitles) {
           subtitleControls(in: size, scale: scale, compact: compact)
-            .transition(.move(edge: model.snapshot.settingsCue.frame(in: size).midY < size.height / 2 ? .top : .bottom))
+            .transition(.modifier(active: SubtitleControlsVisibility(hidden: true, blurRadius: reduceMotion ? 0 : dissolveRadius),
+                                  identity: SubtitleControlsVisibility(hidden: false, blurRadius: 0)))
         }
         if !compact {
           HStack(spacing: 0) {

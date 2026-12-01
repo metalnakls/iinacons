@@ -348,7 +348,7 @@ class OSCFloatingView: TranslucentView {
     dragStartOriginInVideo = nil
     window?.contentView?.layoutSubtreeIfNeeded()
     NSAnimationContext.runAnimationGroup { context in
-      context.duration = animated ? 0.3 : 0
+      context.duration = animated ? (active ? 0.46 : 0.3) : 0
       context.allowsImplicitAnimation = animated
       context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
       initPosition()

@@ -34,7 +34,7 @@ import SwiftUI
       completion()
       return
     }
-    withAnimation(.smooth(duration: 0.3), completionCriteria: .removed) {
+    withAnimation(expanded ? .easeInOut(duration: 0.46) : .smooth(duration: 0.3), completionCriteria: .removed) {
       visibility.expanded = expanded
     } completion: { completion() }
   }
