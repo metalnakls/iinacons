@@ -44,6 +44,17 @@ struct PlaybackSettingsSmoke {
         precondition(abs(peak - Float(headroom)) < 0.05, "Wrong HDR brightness for \(name): \(peak)")
       }
     }
+    var guide = SubtitleCueLayout()
+    guide.text = "Look at the water."
+    // Bounding boxes from the bundled mpv rendered at 1280 × 720.
+    for (font, size, bold, outline, left, right) in [
+      ("Helvetica", 42.0, false, 2.5, 498.0, 782.0),
+      ("Helvetica Neue", 58.0, true, 4.5, 428.0, 853.0)
+    ] {
+      guide.font = font; guide.size = size; guide.bold = bold; guide.outline = outline
+      let frame = guide.frame(in: CGSize(width: 1280, height: 720))
+      precondition(abs(frame.minX - left) < 4 && abs(frame.maxX - right) < 4)
+    }
     let titles = ["Bitchy", "Classic Yellow", "White on Black", "Netflix", "Beefy", "Embedded"]
     let model = PlaybackSettingsModel(styles: titles.enumerated().map {
       PlaybackSettingsStyle(id: $0.offset, title: $0.element)
@@ -113,12 +124,34 @@ struct PlaybackSettingsSmoke {
     state.audioTracks = [PlaybackSettingsChoice(id: 1, title: "Test surround audio track", locale: "ENG")]
     state.audioID = 1
     model.receive(state)
-    let cardHost = NSHostingView(rootView: PlaybackSettingsCards(model: model, displayHeadroom: { 4 }, isPlaying: { transport.playing }))
+    var outsideClicks = 0
+    let cardHost = NSHostingView(rootView: PlaybackSettingsCards(model: model, dismissOutside: { outsideClicks += 1 }, displayHeadroom: { 4 }, isPlaying: { transport.playing }))
     cardHost.frame = NSRect(x: 0, y: 40, width: 900, height: 540)
     playerWindow.contentView!.addSubview(cardHost)
     cardHost.layoutSubtreeIfNeeded()
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
     cardHost.layoutSubtreeIfNeeded()
+    state.subtitleID = 1
+    state.subtitleVisible = true
+    state.cue.text = "Look at the water."
+    model.receive(state)
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    guard let nextStyle = allSubviews(cardHost).compactMap({ $0 as? NSButton }).first(where: {
+      $0.accessibilityIdentifier() == "NextSubtitleStyle"
+    }) else { fatalError("Missing subtitle style action") }
+    precondition(nextStyle.bounds.width >= 190 && nextStyle.bounds.height >= 60)
+    let emptyEdge = nextStyle.convert(NSPoint(x: nextStyle.bounds.maxX - 2, y: nextStyle.bounds.midY), to: playerWindow.contentView)
+    precondition(playerWindow.contentView!.hitTest(emptyEdge) === nextStyle, "Invisible arrow target passed through to video")
+    var cycled = false
+    model.perform = { if case .style = $0 { cycled = true } }
+    let windowPoint = nextStyle.convert(NSPoint(x: nextStyle.bounds.maxX - 2, y: nextStyle.bounds.midY), to: nil)
+    func clickEvent(_ type: NSEvent.EventType) -> NSEvent {
+      NSEvent.mouseEvent(with: type, location: windowPoint, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                         windowNumber: playerWindow.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+    }
+    nextStyle.mouseDown(with: clickEvent(.leftMouseDown))
+    nextStyle.mouseUp(with: clickEvent(.leftMouseUp))
+    precondition(cycled && outsideClicks == 0, "Clicking the transparent target must cycle the style and keep settings open")
     let trackScrolls = allSubviews(cardHost).compactMap { $0 as? NSScrollView }.filter {
       $0.horizontalScrollElasticity == .none && !$0.usesPredominantAxisScrolling
     }
@@ -197,7 +230,10 @@ struct PlaybackSettingsSmoke {
       let lists = allSubviews(cardHost).compactMap { $0 as? NSScrollView }
       precondition(lists.count == 1 && cardHost.bounds.contains(lists[0].convert(lists[0].bounds, to: cardHost)),
                    "Compact section escaped the viewport")
-
+      if section == .subtitles {
+        let arrow = allSubviews(cardHost).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "NextSubtitleStyle" }!
+        precondition(!arrow.convert(arrow.bounds, to: cardHost).intersects(lists[0].convert(lists[0].bounds, to: cardHost)))
+      }
     }
     model.section = .video
     playerWindow.close()

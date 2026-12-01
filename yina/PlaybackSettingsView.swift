@@ -74,6 +74,7 @@ struct PlaybackSettingsSnapshot: Equatable {
   var audioID = 0
   var subtitleID = 0
   var secondarySubtitleID = 0
+  var cue = SubtitleCueLayout()
   var subtitleStyle = 0
   var subtitleOverride = 0
   var subtitleDelay = 0.0
@@ -551,6 +552,51 @@ struct TrackMarquee: View {
   }
 }
 
+/// Layout guide for controls next to the subtitle that mpv draws on the video.
+struct SubtitleCueLayout: Equatable {
+  var text = ""
+  var font = "Helvetica"
+  var size: CGFloat = 42
+  var bold = false
+  var italic = false
+  var videoSize: CGSize = .zero
+  var margin: CGFloat = 22
+  var horizontalMargin: CGFloat = 19
+  var outline: CGFloat = 0
+  var position: CGFloat = 1
+  var horizontalAlignment = 1
+  var verticalAlignment = 2
+  var usesLetterbox = false
+
+  func frame(in viewport: CGSize) -> CGRect {
+    var video = CGRect(origin: .zero, size: viewport)
+    if videoSize.width > 0 && videoSize.height > 0 && !usesLetterbox {
+      let scale = min(viewport.width / videoSize.width, viewport.height / videoSize.height)
+      let width = videoSize.width * scale, height = videoSize.height * scale
+      video = CGRect(x: (viewport.width - width) / 2, y: (viewport.height - height) / 2, width: width, height: height)
+    }
+    let factor = video.height / 720
+    let base = NSFont(name: font, size: max(1, size * factor)) ?? .systemFont(ofSize: max(1, size * factor))
+    var traits: NSFontTraitMask = []
+    if bold { traits.insert(.boldFontMask) }
+    if italic { traits.insert(.italicFontMask) }
+    let styled = traits.isEmpty ? base : NSFontManager.shared.convert(base, toHaveTrait: traits)
+    // libass normalizes the subtitle size to the font's line height, including leading.
+    let lineHeight = ("Ag" as NSString).size(withAttributes: [.font: styled]).height
+    let face = NSFontManager.shared.convert(styled, toSize: styled.pointSize * max(1, size * factor) / max(1, lineHeight))
+    let available = max(1, video.width - 2 * horizontalMargin * factor)
+    let ink = (text as NSString).boundingRect(with: CGSize(width: available, height: .greatestFiniteMagnitude),
+      options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: face])
+    let width = min(available, ceil(ink.width + 2 * outline * factor)), height = max(ceil(ink.height), face.ascender - face.descender)
+    let x = horizontalAlignment == 0 ? video.minX + horizontalMargin * factor :
+      (horizontalAlignment == 2 ? video.maxX - horizontalMargin * factor - width : video.midX - width / 2)
+    let bottom = video.minY + (video.height - margin * factor) * position
+    let y = verticalAlignment == 2 ? bottom - height :
+      (verticalAlignment == 0 ? video.minY + margin * factor : video.midY - height / 2)
+    return CGRect(x: x, y: y, width: width, height: height)
+  }
+}
+
 private struct SettingsColumn<Content: View>: View {
   let content: Content
   let scale: CGFloat
@@ -561,6 +607,57 @@ private struct SettingsColumn<Content: View>: View {
       .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
       .scaleEffect(scale)
       .frame(width: size.width * scale, height: size.height * scale)
+  }
+}
+
+private struct SubtitleStyleArrow: NSViewRepresentable {
+  let previous: Bool
+  let tint: NSColor
+  let action: () -> Void
+
+  final class Arrow: NSButton {
+    var activate: () -> Void = {}
+    @objc func pressed() { activate() }
+    private var trackingPress = false
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {
+      trackingPress = isEnabled && bounds.contains(convert(event.locationInWindow, from: nil))
+      highlight(trackingPress)
+    }
+    override func mouseDragged(with event: NSEvent) {
+      highlight(trackingPress && bounds.contains(convert(event.locationInWindow, from: nil)))
+    }
+    override func mouseUp(with event: NSEvent) {
+      let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+      highlight(false)
+      if trackingPress && inside && isEnabled { sendAction(action, to: target) }
+      trackingPress = false
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+      isHidden || !frame.contains(point) ? nil : self
+    }
+  }
+
+  func makeNSView(context: Context) -> Arrow {
+    let button = Arrow()
+    button.isBordered = false
+    button.title = ""
+    button.target = button
+    button.action = #selector(Arrow.pressed)
+    let arrow = NSImageView(image: NSImage(systemSymbolName: previous ? "chevron.left" : "chevron.right", accessibilityDescription: nil)!)
+    arrow.translatesAutoresizingMaskIntoConstraints = false
+    button.addSubview(arrow)
+    NSLayoutConstraint.activate([arrow.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+      previous ? arrow.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -8)
+               : arrow.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 8)])
+    button.setAccessibilityLabel(previous ? "Previous subtitle style" : "Next subtitle style")
+    button.setAccessibilityIdentifier(previous ? "PreviousSubtitleStyle" : "NextSubtitleStyle")
+    return button
+  }
+
+  func updateNSView(_ button: Arrow, context: Context) {
+    button.activate = action
+    (button.subviews.first { $0 is NSImageView } as? NSImageView)?.contentTintColor = tint
   }
 }
 
@@ -742,8 +839,10 @@ struct PlaybackSettingsCards: View {
   private let edgeInset: CGFloat = 24
 
   private func subtitleControls(in viewport: CGSize, scale: CGFloat, compact: Bool = false) -> some View {
+    let cue = model.snapshot.cue.frame(in: viewport)
     let targetHeight = 66 * scale
-    let arrowY = viewport.height - targetHeight / 2
+    let arrowY = min(max(cue.midY, targetHeight / 2), viewport.height - targetHeight / 2)
+    let arrowWidth = min(cardWidth * scale, viewport.width / 3)
     return ZStack {
       VStack(spacing: 6) {
         if compact {
@@ -755,7 +854,19 @@ struct PlaybackSettingsCards: View {
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
       .padding(.bottom, max(0, viewport.height - max((compact ? 210 : 66) * scale, arrowY - targetHeight / 2 - 8 * scale)))
 
-    }
+      if model.snapshot.subtitleID > 0 && model.snapshot.subtitleVisible && !model.snapshot.imageSubtitles {
+        ForEach([true, false], id: \.self) { previous in
+          let inner = previous ? min(max(cue.minX, 32 * scale), viewport.width)
+                               : max(min(cue.maxX, viewport.width - 32 * scale), 0)
+          let width = min(arrowWidth, previous ? inner : viewport.width - inner)
+          SubtitleStyleArrow(previous: previous, tint: NSColor(foreground)) {
+            model.cycleSubtitleStyle(previous ? -1 : 1)
+          }
+          .frame(width: width, height: targetHeight)
+          .position(x: inner + (previous ? -width : width) / 2, y: arrowY)
+        }
+      }
+    }.animation(reduceMotion ? nil : .smooth(duration: 0.3), value: cue)
   }
 
   private func fitColumn<Content: View>(_ column: Content, scale: CGFloat) -> some View {

@@ -133,7 +133,7 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
       let names: [Notification.Name] = [
         .yinaTracklistChanged, .yinaVIDChanged, .yinaAIDChanged, .yinaSIDChanged,
         .yinaVideoEqualizerChanged, .yinaAFChanged, .yinaSubVisibilityChanged, .yinaSubDelayChanged,
-        .yinaHDRChanged, .yinaAutoGainChanged,
+        .yinaHDRChanged, .yinaAutoGainChanged, .yinaSubtitleTextChanged, .yinaSubScaleChanged,
         .yinaFileLoaded, .yinaPlayerStopped, .yinaPlayerShutdown,
       ]
       for name in names {
@@ -174,6 +174,19 @@ final class PlaybackSettingsWindowController: NSWindowController, NSWindowDelega
     snapshot.subtitleID = info.sid ?? 0
     snapshot.secondarySubtitleID = info.secondSid ?? 0
     snapshot.subtitleStyle = Preference.integer(for: .subStyle)
+    snapshot.cue.text = player.subtitleText
+    snapshot.cue.videoSize = player.mainWindow.displayedVideoSize ?? .zero
+    snapshot.cue.font = Preference.string(for: .subTextFont) ?? "Helvetica"
+    snapshot.cue.size = CGFloat(Preference.float(for: .subTextSize)) * info.subScale
+    snapshot.cue.bold = Preference.bool(for: .subBold)
+    snapshot.cue.italic = Preference.bool(for: .subItalic)
+    snapshot.cue.outline = CGFloat(Preference.float(for: .subBorderSize)) * info.subScale
+    snapshot.cue.horizontalMargin = CGFloat(Preference.float(for: .subMarginX)) * info.subScale
+    snapshot.cue.margin = CGFloat(Preference.float(for: .subMarginY)) * info.subScale
+    snapshot.cue.position = CGFloat(Preference.float(for: .subPos)) / 100
+    snapshot.cue.horizontalAlignment = Preference.integer(for: .subAlignX)
+    snapshot.cue.verticalAlignment = Preference.integer(for: .subAlignY)
+    snapshot.cue.usesLetterbox = Preference.bool(for: .displayInLetterBox)
     snapshot.subtitleOverride = Preference.integer(for: .subOverrideLevel)
     snapshot.subtitleDelay = info.subDelay
     snapshot.subtitleVisible = info.isSubVisible
