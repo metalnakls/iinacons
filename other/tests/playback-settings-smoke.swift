@@ -276,29 +276,14 @@ struct PlaybackSettingsSmoke {
     precondition(playing.dots != later.dots && !paused.dots.isEmpty)
     precondition(!stopped.dots.isEmpty && stopped.dots == renderedGrid().dots && paused.bottomInset >= 8)
     precondition(!playerWindow.isVisible, "The geometry check must not show a window")
-    cardHost.setFrameSize(NSSize(width: 300, height: 540))
-    cardHost.layoutSubtreeIfNeeded()
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15))
-    for section in [PlaybackSettingsTrackKind.audio, .video, .subtitles] {
-      model.section = section
-      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    for size in [CGSize(width: 1102, height: 620), CGSize(width: 620, height: 620), CGSize(width: 620, height: 1000)] {
+      cardHost.setFrameSize(size)
       cardHost.layoutSubtreeIfNeeded()
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
       let lists = allSubviews(cardHost).compactMap { $0 as? NSScrollView }
-      precondition(lists.count == 1 && cardHost.bounds.contains(lists[0].convert(lists[0].bounds, to: cardHost)),
-                   "Compact section escaped the viewport")
-      if section == .subtitles {
-        let originalY = lists[0].convert(lists[0].bounds, to: cardHost).midY
-        state.cue.size *= 1.8
-        model.receive(state)
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
-        cardHost.layoutSubtreeIfNeeded()
-        let movedY = lists[0].convert(lists[0].bounds, to: cardHost).midY
-        precondition(abs(originalY - movedY) > 5, "Compact subtitle card stayed fixed as the cue grew")
-        let arrow = allSubviews(cardHost).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "NextSubtitleStyle" }!
-        precondition(!arrow.convert(arrow.bounds, to: cardHost).intersects(lists[0].convert(lists[0].bounds, to: cardHost)))
-      }
+      precondition(lists.count == 3 && lists.allSatisfy { cardHost.bounds.contains($0.convert($0.bounds, to: cardHost)) },
+                   "Both columns must remain present while resizing")
     }
-    model.section = .video
     playerWindow.close()
 
     let panel = PlaybackSettingsPanel(model: model)

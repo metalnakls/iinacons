@@ -42,6 +42,13 @@ import SwiftUI
 }
 
 @MainActor final class OSCSettingsExpansion {
+  /// Keep the shorter side at 620 points unless the current display cannot fit that aspect ratio.
+  static func minimumFrame(for size: CGSize, available: CGSize) -> CGSize {
+    guard min(size.width, size.height, available.width, available.height) > 0 else { return .zero }
+    let factor = min(620 / min(size.width, size.height), available.width / size.width, available.height / size.height)
+    return CGSize(width: size.width * factor, height: size.height * factor)
+  }
+
   private(set) var mounted: OSCSettingsHost?
   private(set) var host: OSCSettingsHost?
   private var constraints: [NSLayoutConstraint] = []

@@ -101,7 +101,6 @@ struct PlaybackSettingsSnapshot: Equatable {
   var audioID = 0
   var subtitleID = 0
   var secondarySubtitleID = 0
-  var transportTop: CGFloat?
   var cue = SubtitleCueLayout()
   var subtitleStyle = 0
   var subtitleOverride = 0
@@ -916,7 +915,7 @@ struct PlaybackSettingsCards: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   private let edgeInset: CGFloat = 24
 
-  private func subtitleControls(in viewport: CGSize, scale: CGFloat, compact: Bool = false) -> some View {
+  private func subtitleControls(in viewport: CGSize, scale: CGFloat) -> some View {
     let layout = model.snapshot.settingsCue
     let cue = layout.frame(in: viewport)
     let glyphSize = min(36 * scale, max(18 * scale, layout.size * layout.videoRect(in: viewport).height / 720 * 0.7))
@@ -924,15 +923,6 @@ struct PlaybackSettingsCards: View {
     let arrowY = min(max(cue.midY, targetHeight / 2), viewport.height - targetHeight / 2)
     let arrowWidth = min(cardWidth * scale, viewport.width / 3)
     return ZStack {
-      if compact {
-        let height = 138 * scale
-        let upperEdge = min(cue.minY, model.snapshot.transportTop.map { $0 - cue.height / 2 } ?? viewport.height)
-        let bottom = max(height, upperEdge - 8 * scale)
-        trackCard("Subtitle", kind: .subtitles, tracks: model.snapshot.subtitleTracks, selected: model.snapshot.subtitleID)
-          .fixedSize().scaleEffect(scale)
-          .position(x: viewport.width / 2, y: bottom - height / 2)
-      }
-
       if model.snapshot.showsSubtitleSample || (model.snapshot.subtitleID > 0 && model.snapshot.subtitleVisible && !model.snapshot.imageSubtitles) {
         ForEach([true, false], id: \.self) { previous in
           let inner = previous ? min(max(cue.minX, 32 * scale), viewport.width)
@@ -951,7 +941,7 @@ struct PlaybackSettingsCards: View {
           .position(x: inner + (previous ? -width : width) / 2, y: arrowY)
         }
       }
-    }.animation(reduceMotion ? nil : .smooth(duration: 0.3), value: cue)
+    }.animation(reduceMotion ? nil : .smooth(duration: 0.3), value: layout)
   }
 
   private func fitColumn<Content: View>(_ column: Content, scale: CGFloat) -> some View {
@@ -961,47 +951,17 @@ struct PlaybackSettingsCards: View {
   var body: some View {
     GeometryReader { viewport in
       let size = viewport.size
-      let compact = size.width < cardWidth * 3 + edgeInset * 2 + 16
-      let scale = min(1, max(0.1, size.height - (compact ? 100 : 80)) / 440,
-                      max(1, size.width - 2 * edgeInset) / cardWidth)
+      let scale = min(1, max(1, size.height - 80) / 440, max(1, size.width - 2 * edgeInset) / (3 * cardWidth))
       ZStack {
         if expanded { SettingsVideoBackground(dismiss: dismissOutside).transition(.identity) }
-        if compact {
-          VStack(spacing: 8) {
-            if expanded {
-              Picker("Quick Settings", selection: $model.section) {
-                Text("Audio").tag(PlaybackSettingsTrackKind.audio)
-                Text("Subtitles").tag(PlaybackSettingsTrackKind.subtitles)
-                Text("Video").tag(PlaybackSettingsTrackKind.video)
-              }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 300).padding(.horizontal, 12)
-                .padding(.top, 52).transition(.move(edge: .top))
-            }
-            Spacer(minLength: 0)
-          }
-          if model.section == .audio {
-            fitColumn(VStack(spacing: 6) {
-              trackCard("Audio", kind: .audio, tracks: model.snapshot.audioTracks, selected: model.snapshot.audioID)
-              equalizer
-            }, scale: scale)
-            .frame(maxWidth: .infinity).padding(.top, 48).offset(x: expanded ? 0 : -size.width)
-          }
-          if model.section == .video {
-            fitColumn(videoColumn, scale: scale)
-              .frame(maxWidth: .infinity).padding(.top, 48).offset(x: expanded ? 0 : size.width)
-          }
-        }
-        if !compact || model.section == .subtitles {
-          subtitleControls(in: size, scale: scale, compact: compact)
-            .modifier(SubtitleControlsVisibility(hidden: !expanded, blurRadius: reduceMotion ? 0 : dissolveRadius))
-        }
-        if !compact {
-          HStack(spacing: 0) {
-            fitColumn(audioColumn, scale: scale).padding(.leading, edgeInset)
-              .offset(x: expanded ? 0 : -(cardWidth * scale + edgeInset))
-            Spacer(minLength: 0)
-            fitColumn(videoColumn, scale: scale).padding(.trailing, edgeInset)
-              .offset(x: expanded ? 0 : cardWidth * scale + edgeInset)
-          }
+        subtitleControls(in: size, scale: scale)
+          .modifier(SubtitleControlsVisibility(hidden: !expanded, blurRadius: reduceMotion ? 0 : dissolveRadius))
+        HStack(spacing: 0) {
+          fitColumn(audioColumn, scale: scale).padding(.leading, edgeInset)
+            .offset(x: expanded ? 0 : -(cardWidth * scale + edgeInset))
+          Spacer(minLength: 0)
+          fitColumn(videoColumn, scale: scale).padding(.trailing, edgeInset)
+            .offset(x: expanded ? 0 : cardWidth * scale + edgeInset)
         }
       }.font(.system(size: 12)).foregroundStyle(foreground)
         .accessibilityHidden(!expanded).allowsHitTesting(expanded)

@@ -1174,7 +1174,24 @@ class MainWindowController: PlayerWindowController {
   var mountedQuickSettingsHost: OSCSettingsHost? { settingsExpansion.mounted }
   var quickSettingsHost: OSCSettingsHost? { settingsExpansion.host }
 
+  private func applyQuickSettingsMinimum() {
+    guard let window, let screen = window.screen else { return }
+    let frame = window.frame
+    let aspect = window.aspectRatio.width > 0 ? window.aspectRatio : frame.size
+    let minimum = OSCSettingsExpansion.minimumFrame(for: aspect, available: screen.visibleFrame.size)
+    guard minimum.width > 0 else { return }
+    window.minSize = minimum
+    if !fsState.isFullscreen && (frame.width < minimum.width || frame.height < minimum.height) {
+      window.setFrame(frame.centeredResize(to: minimum).constrain(in: screen.visibleFrame), display: true)
+    }
+  }
+
   func setQuickSettingsHost(_ host: OSCSettingsHost?, animated: Bool = true) {
+    if host != nil {
+      applyQuickSettingsMinimum()
+    } else {
+      window?.minSize = AppData.mainWindowMinSize
+    }
     oscFloatingView.setSettingsPosition(host != nil && oscPosition == .floating,
                                         animated: animated && !AccessibilityPreferences.motionReductionEnabled)
     settingsExpansion.setHost(host, in: videoViewContainer,
@@ -1731,7 +1748,7 @@ class MainWindowController: PlayerWindowController {
 
   @objc func handleMagnifyGesture(recognizer: NSMagnificationGestureRecognizer) {
     guard pinchAction != .none else { return }
-    guard !interactiveMode.isActive, let window, let screenFrame = NSScreen.main?.visibleFrame else { return }
+    guard !interactiveMode.isActive, let window, let screenFrame = window.screen?.visibleFrame else { return }
 
     switch pinchAction {
     case .none:
@@ -1756,18 +1773,21 @@ class MainWindowController: PlayerWindowController {
         frameWhenStartedPinching = window.frame
       } else if recognizer.state == .changed {
         // changed
-        let offset = recognizer.magnification - lastMagnification + 1.0;
-        let newWidth = window.frame.width * offset
-        let newHeight = newWidth / frameWhenStartedPinching.size.aspect
-
-        //Check against max & min threshold
-        if newHeight < screenFrame.height && newHeight > AppData.mainWindowMinSize.height && newWidth > AppData.mainWindowMinSize.width {
-          let newSize = NSSize(width: newWidth, height: newHeight);
-          window.setFrame(frameWhenStartedPinching.centeredResize(to: newSize), display: true)
+        let scale = 1 + recognizer.magnification - lastMagnification
+        if quickSettingsHost != nil {
+          let size = frameWhenStartedPinching.size.multiply(max(0.01, scale))
+            .satisfyMinSizeWithSameAspectRatio(window.minSize)
+            .satisfyMaxSizeWithSameAspectRatio(screenFrame.size)
+          window.setFrame(frameWhenStartedPinching.centeredResize(to: size).constrain(in: screenFrame), display: true)
+        } else {
+          let width = window.frame.width * scale
+          let height = width / frameWhenStartedPinching.size.aspect
+          if height < screenFrame.height && height > AppData.mainWindowMinSize.height && width > AppData.mainWindowMinSize.width {
+            window.setFrame(frameWhenStartedPinching.centeredResize(to: NSSize(width: width, height: height)), display: true)
+          }
+          lastMagnification = recognizer.magnification
         }
-
-        lastMagnification = recognizer.magnification
-      } else if recognizer.state == .ended {
+      } else if [.ended, .cancelled, .failed].contains(recognizer.state) {
         updateWindowParametersForMPV()
         videoView.videoLayer.inLiveResize = false
       }
@@ -2254,6 +2274,7 @@ class MainWindowController: PlayerWindowController {
   override func windowDidChangeScreen(_ notification: Notification) {
     guard let player = livePlayer else { return }
     super.windowDidChangeScreen(notification)
+    if quickSettingsHost != nil { applyQuickSettingsMinimum() }
 
     player.events.emit(.windowScreenChanged)
   }
@@ -2514,6 +2535,7 @@ class MainWindowController: PlayerWindowController {
     guard let window else { return }
     guard aspectRatio.width > 0, aspectRatio.height > 0 else { return }
     window.aspectRatio = aspectRatio
+    if quickSettingsHost != nil { applyQuickSettingsMinimum() }
   }
 
   /// Calculate the window frame from a parsed struct of mpv's `geometry` option.

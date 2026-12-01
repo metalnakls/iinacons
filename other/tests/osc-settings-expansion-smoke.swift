@@ -19,6 +19,11 @@ import SwiftUI
     NSLayoutConstraint.activate([width, stack.centerXAnchor.constraint(equalTo: root.centerXAnchor),
       stack.bottomAnchor.constraint(equalTo: root.bottomAnchor), row.widthAnchor.constraint(equalTo: stack.widthAnchor),
       row.heightAnchor.constraint(equalToConstant: 40)])
+    for size in [CGSize(width: 1600, height: 900), CGSize(width: 900, height: 1600), CGSize(width: 900, height: 900)] {
+      let floor = OSCSettingsExpansion.minimumFrame(for: size, available: CGSize(width: 2000, height: 2000))
+      precondition(abs(min(floor.width, floor.height) - 620) < 0.01)
+      precondition(abs(floor.width / floor.height - size.width / size.height) < 0.001)
+    }
     let expansion = OSCSettingsExpansion()
     func set(_ host: OSCSettingsHost?, duration: Double) {
       expansion.setHost(host, in: root, animated: duration > 0) { root.layoutSubtreeIfNeeded() }
