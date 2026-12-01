@@ -22,4 +22,4 @@ use its existing host.
 
 Narrow portrait windows shorten the preferred transport width to leave 24 points on each side when centered.
 
-Quick Settings temporarily centers the floating transport at the normal 10% bottom anchor. While centered its glass responds to presses and dragging the bar pulls it slightly before release returns it to the anchor. Closing animates back to its saved position. Drag snapping captures either axis within 16 points and releases beyond 24 points.
+Quick Settings temporarily centers the floating transport at the 8.5% bottom anchor. While centered its glass responds to presses and dragging the bar pulls it slightly before release returns it to the anchor. Closing animates back to its saved position. Drag snapping captures either axis within 16 points and releases beyond 24 points.

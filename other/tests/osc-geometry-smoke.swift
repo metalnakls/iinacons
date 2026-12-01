@@ -46,7 +46,7 @@ check(OSCFloatingGeometry.preferredWidth(in: CGSize(width: 900, height: 600), re
 
 let home = OSCFloatingGeometry.bottomCenter(in: NSRect(x: 0, y: 0, width: 900, height: 600),
                                             barSize: NSSize(width: 460, height: 40))
-check(home == NSPoint(x: 220, y: 60), "Settings home is not bottom center")
+check(home.x == 220 && abs(home.y - 51) < 0.001, "Settings home is not bottom center")
 for coordinate in [home.x, home.y] {
   check(OSCFloatingGeometry.snapped(coordinate + 15, to: coordinate, held: false) == coordinate, "Missed snap")
   check(OSCFloatingGeometry.snapped(coordinate + 23, to: coordinate, held: true) == coordinate, "Released too soon")

@@ -77,7 +77,7 @@ private final class OSCFloatingDragSurface: NSView {
 /// when fullscreen adds letterbox space around it.
 enum OSCFloatingGeometry {
   static func bottomCenter(in videoRect: NSRect, barSize: NSSize) -> NSPoint {
-    anchor(horizontal: 0.5, vertical: 0.1, in: videoRect, barSize: barSize)
+    anchor(horizontal: 0.5, vertical: 0.085, in: videoRect, barSize: barSize)
   }
 
   static func snapped(_ coordinate: CGFloat, to target: CGFloat, held: Bool) -> CGFloat {
